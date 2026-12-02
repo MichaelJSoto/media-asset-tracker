@@ -1,0 +1,43 @@
+# Programmer: Michael Soto
+# Date: 2026-12-01
+# Version: 0.1.0
+# Intent: Build and test asset-api on every push and pull request.
+# Decision: The tests check the real database connection, so CI starts a
+#           PostgreSQL 17 service container with the same credentials as
+#           docker-compose.yml instead of mocking the database.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  asset-api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: assets
+          POSTGRES_USER: assets
+          POSTGRES_PASSWORD: assets
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assets"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: asset-api
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
