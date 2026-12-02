@@ -1,0 +1,22 @@
+# Programmer: Michael Soto
+# Date: 2026-12-01
+# Version: 0.1.0
+# Intent: Runtime settings for asset-api: the PostgreSQL connection and the health endpoint.
+# Decision: Connection values fall back to the local Docker Compose defaults, so the app
+#           runs with no setup, while CI or a real deploy overrides them with environment
+#           variables. The local password is for development only.
+
+spring:
+  application:
+    name: asset-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/assets}
+    username: ${DB_USERNAME:assets}
+    password: ${DB_PASSWORD:assets}
+  jpa:
+    open-in-view: false
+
+management:
+  endpoint:
+    health:
+      show-details: always

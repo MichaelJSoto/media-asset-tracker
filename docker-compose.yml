@@ -1,0 +1,22 @@
+# Programmer: Michael Soto
+# Date: 2026-12-01
+# Version: 0.1.0
+# Intent: Local infrastructure for the media asset tracker. Milestone 1 runs PostgreSQL only.
+# Decision: PostgreSQL 17 with a named volume, so clip data survives restarts. The
+#           credentials are local development defaults that match application.yml.
+#           Kafka and both services join this file in later milestones.
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: assets
+      POSTGRES_USER: assets
+      POSTGRES_PASSWORD: assets
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
