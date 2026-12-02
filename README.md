@@ -4,7 +4,7 @@ A small backend that tracks sports highlight clips from the moment they arrive t
 
 All clips are made-up sample data. There's no live sports feed and no API keys.
 
-**Status:** Milestone 1 of 6 (set-up), December 2026.
+**Status:** Milestones 1 (set-up) and 2 (clip API) of 6 in progress, December 2026.
 
 ## How it fits together
 
@@ -23,7 +23,8 @@ asset-api and PostgreSQL are being built now. Kafka and distribution-service arr
 ## Tech
 
 - Java 21, Spring Boot 4, Maven
-- PostgreSQL 17, run in Docker Compose
+- PostgreSQL 17, run in Docker Compose, with the schema managed by Flyway migrations
+- OpenAPI docs generated from the code by springdoc
 - GitHub Actions builds and tests asset-api on every push, against a real PostgreSQL
 - Planned: Kafka, Kotlin, Testcontainers, Docker images for both services
 
@@ -39,11 +40,13 @@ cd asset-api
 
 Then open http://localhost:8080/actuator/health. It should return `"status":"UP"` with the database listed as UP.
 
+The API docs are at http://localhost:8080/swagger-ui.html, where you can try every endpoint from the browser.
+
 To run the tests, keep PostgreSQL running and use `./mvnw verify` (on Windows: `.\mvnw.cmd verify`).
 
 From Milestone 3 on, `docker compose up` will start the whole stack with one command.
 
-## API (Milestone 2)
+## API
 
 | Method | Path | What it does |
 | --- | --- | --- |
@@ -84,7 +87,7 @@ media-asset-tracker/
 | # | Dates | Milestone | State |
 | --- | --- | --- | --- |
 | 1 | Dec 1 to Dec 20 | Set-up: Spring Boot project, PostgreSQL in Compose, this README | In progress |
-| 2 | Dec 21 to Jan 3 | asset-api: endpoints, status rules, validation, API docs, tests, Postman collection | Planned |
+| 2 | Dec 21 to Jan 3 | asset-api: endpoints, status rules, validation, API docs, tests, Postman collection | In progress |
 | 3 | Jan 4 to Jan 17 | Dockerfile, full stack in Compose, GitHub Actions CI | Planned |
 | 4 | Jan 18 to Jan 31 | Kafka status-changed events | Planned |
 | 5 | Feb 1 to Feb 14 | distribution-service in Kotlin with retries and a dead-letter topic | Planned |
