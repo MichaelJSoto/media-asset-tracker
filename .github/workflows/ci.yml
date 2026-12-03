@@ -1,10 +1,14 @@
 # Programmer: Michael Soto
-# Date: 2026-12-01
-# Version: 0.1.0
-# Intent: Build and test asset-api on every push and pull request.
-# Decision: The tests check the real database connection, so CI starts a
+# Date: 2026-12-03
+# Version: 0.3.0
+# Intent: On every push and pull request, test asset-api, then build its Docker image
+#         and prove the whole stack starts and reports healthy.
+# Decision: The tests check the real database connection, so the first job starts a
 #           PostgreSQL 17 service container with the same credentials as
-#           docker-compose.yml instead of mocking the database.
+#           docker-compose.yml instead of mocking the database. The second job only runs
+#           once the tests pass. It starts the stack with the same docker-compose.yml used
+#           on a laptop, so CI checks the exact file a reviewer would run. The image is
+#           built but not published; publishing waits for the cloud deploy.
 
 name: CI
 
@@ -13,6 +17,7 @@ on:
   pull_request:
 
 jobs:
+  # Job 1: compile and run every test against a real PostgreSQL.
   asset-api:
     runs-on: ubuntu-latest
     services:
@@ -41,3 +46,29 @@ jobs:
           cache: maven
       - name: Build and test
         run: ./mvnw -B -ntp verify
+
+  # Job 2: build the image and smoke-test the full stack in Docker Compose.
+  stack:
+    needs: asset-api
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the asset-api image
+        run: docker compose build asset-api
+      - name: Start the stack and wait until every service is healthy
+        run: docker compose up -d --wait --wait-timeout 180
+      - name: Check the health endpoint reports the database UP
+        run: |
+          curl -fsS http://localhost:8080/actuator/health | tee health.json
+          jq -e '.status == "UP" and .components.db.status == "UP"' health.json
+      - name: Create a clip through the API
+        run: |
+          curl -fsS -X POST http://localhost:8080/api/v1/clips \
+            -H 'Content-Type: application/json' \
+            -d '{"title":"CI smoke test","sport":"Basketball","event":"Sample game","durationSeconds":30,"source":"ci"}'
+      - name: Show service logs if anything failed
+        if: failure()
+        run: docker compose logs
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
