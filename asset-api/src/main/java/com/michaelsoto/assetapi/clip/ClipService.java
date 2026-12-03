@@ -1,11 +1,13 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-02
- * Version: 0.2.0
+ * Date: 2026-12-03
+ * Version: 0.4.0
  * Intent: The clip use cases: create, read, list, edit, move, read history, delete.
- * Decision: Each public method is one transaction, so a status change and its
- *           history row are saved together or not at all. The controller stays
- *           thin and only translates HTTP to these calls.
+ * Decision: Each public method is one transaction, so a status change, its history
+ *           row and its outbox event are saved together or not at all. The service
+ *           never talks to Kafka itself; the outbox relay sends events after the
+ *           commit, so a Kafka outage never blocks or rolls back an API call. The
+ *           controller stays thin and only translates HTTP to these calls.
  */
 package com.michaelsoto.assetapi.clip;
 
@@ -15,6 +17,7 @@ import java.util.UUID;
 import com.michaelsoto.assetapi.clip.ClipDtos.CreateClipRequest;
 import com.michaelsoto.assetapi.clip.ClipDtos.TransitionRequest;
 import com.michaelsoto.assetapi.clip.ClipDtos.UpdateClipRequest;
+import com.michaelsoto.assetapi.events.ClipEventRecorder;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -31,20 +34,24 @@ public class ClipService {
 
     private final ClipRepository clips;
     private final StatusChangeRepository history;
+    private final ClipEventRecorder events;
 
     /**
-     * Creates the service with its repositories.
+     * Creates the service with its repositories and event recorder.
      *
      * @param clips   clip storage
      * @param history status history storage
+     * @param events  records a status event for every move, in the same transaction
      */
-    public ClipService(ClipRepository clips, StatusChangeRepository history) {
+    public ClipService(ClipRepository clips, StatusChangeRepository history, ClipEventRecorder events) {
         this.clips = clips;
         this.history = history;
+        this.events = events;
     }
 
     /**
-     * Saves a new clip in the RECEIVED status and records its arrival in the history.
+     * Saves a new clip in the RECEIVED status and records its arrival in the history
+     * and as a status event.
      *
      * @param request the validated create request
      * @return the saved clip
@@ -59,6 +66,7 @@ public class ClipService {
                 request.source().trim());
         clips.save(clip);
         history.save(new StatusChange(clip.getId(), null, clip.getStatus(), null, clip.getCreatedAt()));
+        events.statusChanged(clip, null, clip.getStatus(), null, clip.getCreatedAt());
         return clip;
     }
 
@@ -125,7 +133,8 @@ public class ClipService {
     }
 
     /**
-     * Moves a clip to a new status and records the move in its history.
+     * Moves a clip to a new status and records the move in its history and as a
+     * status event.
      *
      * @param id      the clip's id
      * @param request the target status and an optional reason
@@ -146,6 +155,7 @@ public class ClipService {
         clip.moveTo(next, reason);
         clips.saveAndFlush(clip);
         history.save(new StatusChange(clip.getId(), previous, next, reason, clip.getUpdatedAt()));
+        events.statusChanged(clip, previous, next, reason, clip.getUpdatedAt());
         return clip;
     }
 
