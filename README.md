@@ -4,7 +4,7 @@ A small backend that tracks sports highlight clips from the moment they arrive t
 
 All clips are made-up sample data. There's no live sports feed and no API keys.
 
-**Status:** Milestones 1 (set-up) and 2 (clip API) of 6 in progress, December 2026.
+**Status:** Milestones 1 to 3 of 6 done (set-up, clip API, containers), December 2026.
 
 ## How it fits together
 
@@ -18,33 +18,44 @@ client --REST--> asset-api (Java) -------> PostgreSQL
                              parks bad events in a dead-letter topic
 ```
 
-asset-api and PostgreSQL are being built now. Kafka and distribution-service arrive in Milestones 4 and 5.
+asset-api and PostgreSQL run today, together in Docker Compose. Kafka and distribution-service arrive in Milestones 4 and 5.
 
 ## Tech
 
 - Java 21, Spring Boot 4, Maven
 - PostgreSQL 17, run in Docker Compose, with the schema managed by Flyway migrations
 - OpenAPI docs generated from the code by springdoc
-- GitHub Actions builds and tests asset-api on every push, against a real PostgreSQL
-- Planned: Kafka, Kotlin, Testcontainers, Docker images for both services
+- Docker: a two-stage image for asset-api (JDK to build, JRE only to run) that runs as a non-root user, with a health check
+- GitHub Actions on every push: tests against a real PostgreSQL, then builds the image, starts the full stack and checks it end to end
+- Planned: Kafka, Kotlin, Testcontainers
 
 ## Run it locally
 
-You need JDK 21 and Docker Desktop.
+### The whole stack, one command
+
+You only need Docker Desktop.
 
 ```bash
-docker compose up -d          # starts PostgreSQL
-cd asset-api
-./mvnw spring-boot:run        # on Windows: .\mvnw.cmd spring-boot:run
+docker compose up --build
 ```
 
-Then open http://localhost:8080/actuator/health. It should return `"status":"UP"` with the database listed as UP.
+This builds the asset-api image, starts PostgreSQL, and starts asset-api once the database is healthy. Then open http://localhost:8080/actuator/health. It should return `"status":"UP"` with the database listed as UP.
 
 The API docs are at http://localhost:8080/swagger-ui.html, where you can try every endpoint from the browser.
 
-To run the tests, keep PostgreSQL running and use `./mvnw verify` (on Windows: `.\mvnw.cmd verify`).
+Stop it with `docker compose down`. Clip data stays in a Docker volume; `docker compose down -v` clears it.
 
-From Milestone 3 on, `docker compose up` will start the whole stack with one command.
+### While coding
+
+You need JDK 21 and Docker Desktop. Start only the database and run the app from Maven, so changes show up without rebuilding the image:
+
+```bash
+docker compose up -d postgres     # starts PostgreSQL only
+cd asset-api
+./mvnw spring-boot:run            # on Windows: .\mvnw.cmd spring-boot:run
+```
+
+To run the tests, keep PostgreSQL running and use `./mvnw verify` (on Windows: `.\mvnw.cmd verify`).
 
 ## API
 
@@ -76,7 +87,7 @@ A move to failed must include a reason.
 
 ```text
 media-asset-tracker/
-  asset-api/              Java, Spring Boot
+  asset-api/              Java, Spring Boot, with its Dockerfile
   distribution-service/   Kotlin, Spring Boot (Milestone 5)
   docker-compose.yml
   README.md
@@ -86,9 +97,9 @@ media-asset-tracker/
 
 | # | Dates | Milestone | State |
 | --- | --- | --- | --- |
-| 1 | Dec 1 to Dec 20 | Set-up: Spring Boot project, PostgreSQL in Compose, this README | In progress |
-| 2 | Dec 21 to Jan 3 | asset-api: endpoints, status rules, validation, API docs, tests, Postman collection | In progress |
-| 3 | Jan 4 to Jan 17 | Dockerfile, full stack in Compose, GitHub Actions CI | Planned |
+| 1 | Dec 1 to Dec 20 | Set-up: Spring Boot project, PostgreSQL in Compose, this README | Done |
+| 2 | Dec 21 to Jan 3 | asset-api: endpoints, status rules, validation, API docs, tests, Postman collection | Done |
+| 3 | Jan 4 to Jan 17 | Dockerfile, full stack in Compose, GitHub Actions CI | Done |
 | 4 | Jan 18 to Jan 31 | Kafka status-changed events | Planned |
 | 5 | Feb 1 to Feb 14 | distribution-service in Kotlin with retries and a dead-letter topic | Planned |
 | 6 | Feb 15 to Feb 28 | Health checks, metrics, structured logs, on-call runbook | Planned |
