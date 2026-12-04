@@ -1,13 +1,14 @@
 # Programmer: Michael Soto
 # Date: 2026-12-03
-# Version: 0.3.0
+# Version: 0.4.0
 # Intent: On every push and pull request, test asset-api, then build its Docker image
-#         and prove the whole stack starts and reports healthy.
+#         and prove the whole stack starts, reports healthy and sends status events.
 # Decision: The tests check the real database connection, so the first job starts a
 #           PostgreSQL 17 service container with the same credentials as
 #           docker-compose.yml instead of mocking the database. The second job only runs
 #           once the tests pass. It starts the stack with the same docker-compose.yml used
-#           on a laptop, so CI checks the exact file a reviewer would run. The image is
+#           on a laptop, so CI checks the exact file a reviewer would run, then moves a
+#           clip and reads its events back off the Kafka topic. The image is
 #           built but not published; publishing waits for the cloud deploy.
 
 name: CI
@@ -17,7 +18,7 @@ on:
   pull_request:
 
 jobs:
-  # Job 1: compile and run every test against a real PostgreSQL.
+  # Job 1: compile and run every test against a real PostgreSQL and Kafka.
   asset-api:
     runs-on: ubuntu-latest
     services:
@@ -61,11 +62,24 @@ jobs:
         run: |
           curl -fsS http://localhost:8080/actuator/health | tee health.json
           jq -e '.status == "UP" and .components.db.status == "UP"' health.json
-      - name: Create a clip through the API
+      - name: Create a clip and move it through the API
         run: |
           curl -fsS -X POST http://localhost:8080/api/v1/clips \
             -H 'Content-Type: application/json' \
-            -d '{"title":"CI smoke test","sport":"Basketball","event":"Sample game","durationSeconds":30,"source":"ci"}'
+            -d '{"title":"CI smoke test","sport":"Basketball","event":"Sample game","durationSeconds":30,"source":"ci"}' \
+            | tee clip.json
+          echo "CLIP_ID=$(jq -r .id clip.json)" >> "$GITHUB_ENV"
+          curl -fsS -X POST "http://localhost:8080/api/v1/clips/$(jq -r .id clip.json)/transitions" \
+            -H 'Content-Type: application/json' -d '{"to":"processing"}'
+      - name: Check both status events reached Kafka, keyed by the clip id
+        run: |
+          docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
+            --bootstrap-server localhost:19092 --topic clip-status-changed --from-beginning \
+            --max-messages 2 --timeout-ms 30000 --formatter-property print.key=true \
+            --formatter-property key.separator='|' | tee events.txt
+          test "$(grep -c "^$CLIP_ID|" events.txt)" -eq 2
+          grep "^$CLIP_ID|" events.txt | tail -n 1 | cut -d'|' -f2- \
+            | jq -e '.fromStatus == "received" and .toStatus == "processing"'
       - name: Show service logs if anything failed
         if: failure()
         run: docker compose logs

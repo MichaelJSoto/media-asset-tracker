@@ -1,12 +1,16 @@
 # Programmer: Michael Soto
-# Date: 2026-12-02
-# Version: 0.2.0
+# Date: 2026-12-03
+# Version: 0.4.0
 # Intent: Runtime settings for asset-api: the PostgreSQL connection, schema checks,
-#         error format, API docs and the health endpoint.
+#         error format, API docs, the health endpoint, Kafka and clip status events.
 # Decision: Connection values fall back to the local Docker Compose defaults, so the app
 #           runs with no setup, while CI or a real deploy overrides them with environment
 #           variables. The local password is for development only. Flyway owns the schema,
 #           so Hibernate only validates it (ddl-auto: validate) and never changes tables.
+#           Kafka works the same way (KAFKA_BOOTSTRAP_SERVERS). The producer waits for
+#           every replica (acks: all), is idempotent so a retry never duplicates within a
+#           partition, and gives up fast, because the outbox relay retries on its own and
+#           a slow Kafka should never hold the relay's database transaction open long.
 
 spring:
   application:
@@ -22,12 +26,34 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
 
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
   api-docs:
     path: /v3/api-docs
+
+asset-api:
+  events:
+    topic: clip-status-changed
+    partitions: 3
+    relay-enabled: true
+    relay-interval: 500ms
+    batch-size: 100
+    send-timeout: 10s
+
+logging:
+  level:
+    org.apache.kafka: warn
 
 management:
   endpoint:

@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Programmer: Michael Soto
-  Date: 2026-12-02
-  Version: 0.2.0
+  Date: 2026-12-03
+  Version: 0.4.0
   Intent: Maven build for asset-api, the clip-tracking service in the media asset tracker.
-  Decision: Spring Boot 4 on Java 21 (a long-term support release). Milestone 2 adds
-            Flyway, so the schema lives in versioned SQL files instead of being guessed
-            by Hibernate, and springdoc for the API docs page. Kafka comes in Milestone 4.
+  Decision: Spring Boot 4 on Java 21 (a long-term support release). Flyway keeps the
+            schema in versioned SQL files, and springdoc builds the API docs page.
+            Milestone 4 adds Spring for Apache Kafka to publish status events, and
+            Testcontainers so the event tests run against a real Kafka broker that
+            starts fresh for every test run.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -21,7 +23,7 @@
 
     <groupId>com.michaelsoto</groupId>
     <artifactId>asset-api</artifactId>
-    <version>0.2.0</version>
+    <version>0.4.0</version>
     <name>asset-api</name>
     <description>Tracks sports highlight clips from ingest to publishing</description>
 
@@ -61,6 +63,10 @@
             <version>${springdoc.version}</version>
         </dependency>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
@@ -79,6 +85,26 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-kafka</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

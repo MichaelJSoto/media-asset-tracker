@@ -1,12 +1,14 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-02
- * Version: 0.2.0
+ * Date: 2026-12-03
+ * Version: 0.4.0
  * Intent: End-to-end tests of the clip API over HTTP, against a real PostgreSQL.
  * Decision: MockMvc calls the real controller, service, Flyway schema and database,
  *           so these tests catch mapping, validation and SQL mistakes together.
  *           Each test runs in a transaction that is rolled back, and each one uses
- *           its own sport name, so tests never see each other's clips.
+ *           its own sport name, so tests never see each other's clips. Kafka comes
+ *           from the shared test container; event delivery is tested in
+ *           ClipEventsTests, outside a rolled-back transaction.
  */
 package com.michaelsoto.assetapi.clip;
 
@@ -23,11 +25,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.michaelsoto.assetapi.TestcontainersConfiguration;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -35,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
 @Transactional
 class ClipApiTests {
 
