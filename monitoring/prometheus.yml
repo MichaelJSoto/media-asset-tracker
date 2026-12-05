@@ -1,0 +1,27 @@
+# Programmer: Michael Soto
+# Date: 2026-12-04
+# Version: 0.6.0
+# Intent: Prometheus setup for the local stack: scrape both services and load the
+#         alert rules from the on-call runbook.
+# Decision: Started only with the "monitoring" Compose profile, so the everyday stack
+#           stays small. Each service is its own job, so the up metric and every alert
+#           name the service. A 15s scrape is often enough to catch a stuck outbox
+#           within the two-minute window the alerts use.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: asset-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["asset-api:8080"]
+
+  - job_name: distribution-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["distribution-service:8081"]

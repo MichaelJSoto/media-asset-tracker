@@ -1,13 +1,14 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-03
- * Version: 0.4.0
+ * Date: 2026-12-04
+ * Version: 0.6.0
  * Intent: End-to-end tests that every clip status change puts the right event on Kafka.
  * Decision: These tests run the real API, database, outbox relay and a real Kafka broker,
  *           then read the topic back with a plain Kafka consumer. They are not wrapped in
  *           a rolled-back transaction, because the relay only sees committed rows. Each
  *           test makes its own clip and reads only that clip's key, so tests never see
- *           each other's events.
+ *           each other's events. The metrics test compares counts before and after,
+ *           because the meter registry is shared by every test in this context.
  */
 package com.michaelsoto.assetapi.events;
 
@@ -28,6 +29,8 @@ import com.jayway.jsonpath.JsonPath;
 import com.michaelsoto.assetapi.TestcontainersConfiguration;
 import com.michaelsoto.assetapi.clip.Clip;
 import com.michaelsoto.assetapi.clip.ClipStatus;
+
+import io.micrometer.core.instrument.MeterRegistry;
 
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -68,6 +71,9 @@ class ClipEventsTests {
 
     @Autowired
     private JsonMapper json;
+
+    @Autowired
+    private MeterRegistry metrics;
 
     /** Checks that creating a clip and moving it sends two events, in order, keyed by the clip id. */
     @Test
@@ -136,6 +142,20 @@ class ClipEventsTests {
                 }));
     }
 
+    /** Checks that status changes are counted by new status, and a rejected move is not counted. */
+    @Test
+    void statusChangesAreCounted() throws Exception {
+        double publishedBefore = statusChanges("PUBLISHED");
+        double failedBefore = statusChanges("FAILED");
+        String id = createClip("Overtime winner", "events-metrics");
+
+        transition(id, "{\"to\": \"published\"}", 409);
+        transition(id, "{\"to\": \"failed\", \"reason\": \"Audio out of sync\"}", 200);
+
+        assertThat(statusChanges("PUBLISHED")).isEqualTo(publishedBefore);
+        assertThat(statusChanges("FAILED")).isEqualTo(failedBefore + 1);
+    }
+
     /** Checks that the recorder refuses to run outside a transaction, so an event can never be saved alone. */
     @Test
     void recorderRequiresATransaction() {
@@ -144,6 +164,16 @@ class ClipEventsTests {
         assertThatThrownBy(() -> recorder.statusChanged(
                 clip, null, ClipStatus.RECEIVED, null, Instant.now()))
                 .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    /**
+     * Reads how many status changes to one status have been counted so far.
+     *
+     * @param status the new status, as the counter tags it
+     * @return the count
+     */
+    private double statusChanges(String status) {
+        return metrics.counter("clip.status.changes", "status", status).count();
     }
 
     /**

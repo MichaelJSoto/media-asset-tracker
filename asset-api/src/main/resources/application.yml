@@ -1,6 +1,6 @@
 # Programmer: Michael Soto
-# Date: 2026-12-03
-# Version: 0.4.0
+# Date: 2026-12-04
+# Version: 0.6.0
 # Intent: Runtime settings for asset-api: the PostgreSQL connection, schema checks,
 #         error format, API docs, the health endpoint, Kafka and clip status events.
 # Decision: Connection values fall back to the local Docker Compose defaults, so the app
@@ -11,6 +11,10 @@
 #           every replica (acks: all), is idempotent so a retry never duplicates within a
 #           partition, and gives up fast, because the outbox relay retries on its own and
 #           a slow Kafka should never hold the relay's database transaction open long.
+#           For operations, health has liveness and readiness groups: readiness needs only
+#           the database, so a stuck outbox (DOWN in the overall health after stuck-after)
+#           raises an alert without taking the API out of service. Metrics are published
+#           for Prometheus at /actuator/prometheus, every one tagged with the app's name.
 
 spring:
   application:
@@ -50,12 +54,25 @@ asset-api:
     relay-interval: 500ms
     batch-size: 100
     send-timeout: 10s
+    stuck-after: 2m
 
 logging:
   level:
     org.apache.kafka: warn
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  metrics:
+    tags:
+      application: ${spring.application.name}

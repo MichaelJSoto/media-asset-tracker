@@ -1,10 +1,10 @@
 # Media Asset Tracker
 
-A small backend that tracks sports highlight clips from the moment they arrive to the moment they're published. Every clip moves through a fixed set of states (received, processing, ready, published, failed), and the API refuses moves that make no sense, like publishing a clip that never finished processing. Each status change goes out as a Kafka event. A second service, written in Kotlin, reads those events, sends every published clip to its destinations, records how each send went, retries when one fails and sets aside events it can't handle. It's a scaled-down version of the work behind a media platform: get the asset in, prove it's ready, send it out, and know when something is stuck.
+A small backend that tracks sports highlight clips from the moment they arrive to the moment they're published. Every clip moves through a fixed set of states (received, processing, ready, published, failed), and the API refuses moves that make no sense, like publishing a clip that never finished processing. Each status change goes out as a Kafka event. A second service, written in Kotlin, reads those events, sends every published clip to its destinations, records how each send went, retries when one fails and sets aside events it can't handle. Both services report their health, publish metrics and log in JSON, with an on-call runbook and alerts tested by breaking the system on purpose. It's a scaled-down version of the work behind a media platform: get the asset in, prove it's ready, send it out, and know when something is stuck.
 
 All clips are made-up sample data. There's no live sports feed and no API keys.
 
-**Status:** Milestones 1 to 5 of 6 done (set-up, clip API, containers, Kafka events, distribution service), December 2026.
+**Status:** All 6 milestones done (set-up, clip API, containers, Kafka events, distribution service, production readiness), December 2026.
 
 ## How it fits together
 
@@ -28,11 +28,13 @@ All five pieces run together in Docker Compose. The two services never call each
 - Java 21 (asset-api) and Kotlin 2 (distribution-service), both on Spring Boot 4 and Maven
 - PostgreSQL 17, one database per service, run in Docker Compose, with each schema managed by Flyway migrations
 - OpenAPI docs generated from the code by springdoc
-- Docker: a two-stage image per service (JDK to build, JRE only to run) that runs as a non-root user, with a health check
+- Docker: a two-stage image per service (JDK to build, JRE only to run) that runs as a non-root user, with a readiness health check
 - Kafka 4 in KRaft mode, with a status event for every clip move, sent through a transactional outbox so no event is lost or sent for a change that rolled back
 - Spring Kafka retries with exponential backoff and a dead-letter topic for events that can't be delivered
 - Testcontainers: the tests start a real Kafka broker (and, for distribution-service, a real PostgreSQL) in Docker
-- GitHub Actions on every push: tests both services against real PostgreSQL and Kafka, then builds both images, starts the full stack, moves a clip, reads its events off the topic and checks a published clip reached every destination
+- Spring Boot Actuator health checks with liveness and readiness probes, Micrometer metrics for Prometheus, and structured JSON logs (Elastic Common Schema)
+- Prometheus alert rules, unit-tested with promtool, each linked to a section of the [on-call runbook](docs/runbook.md)
+- GitHub Actions on every push: tests both services against real PostgreSQL and Kafka, then builds both images, starts the full stack, moves a clip, reads its events off the topic, checks a published clip reached every destination, and runs game-day drills that take Kafka and a destination down on purpose
 
 ## Run it locally
 
@@ -155,12 +157,39 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --formatter-property print.key=true
 ```
 
+Once the cause is fixed, `./scripts/replay-dead-letters.sh CLIP_ID` puts the clip's dead-lettered events back on the main topic, and the delivery finishes. Replaying is safe to repeat: finished events are skipped, and destinations that already have the clip are not sent it again.
+
+## Operations
+
+Both services are built to be run by someone on call, not only by the person who wrote them.
+
+- **Health:** `/actuator/health` on each service, with liveness (`/actuator/health/liveness`) and readiness (`/actuator/health/readiness`) probes. asset-api adds an `outbox` check that turns DOWN when a status event has waited more than two minutes to reach Kafka. distribution-service adds a `kafkaListeners` check that turns readiness DOWN if it stops reading events. Docker uses the readiness probe.
+- **Metrics:** `/actuator/prometheus` on each service, every metric tagged with the service's name. The ones that matter most:
+
+| Metric | Service | What it shows |
+| --- | --- | --- |
+| `outbox_pending`, `outbox_oldest_age_seconds` | asset-api | Events not yet sent to Kafka, and how long the oldest has waited |
+| `outbox_sent_total`, `outbox_send_failures_total` | asset-api | Events the relay sent, and sends that failed and will be retried |
+| `clip_status_changes_total` | asset-api | Committed status changes, by the new status |
+| `distribution_deliveries_total` | distribution-service | Sends by destination and outcome (sent or failed) |
+| `distribution_send_seconds` | distribution-service | How long each send takes, by destination |
+| `distribution_dead_lettered_total` | distribution-service | Events moved to the dead-letter topic, by kind of error |
+| `kafka_consumer_fetch_manager_records_lag_max` | distribution-service | How far behind the topic the service is |
+
+- **Logs:** in the containers, one JSON object per line. Lines about a clip carry its `clipId` and `eventId`, so `jq` can pull out everything that happened to one clip. Run from Maven, logs stay plain text.
+- **Alerts:** `monitoring/alerts.yml` has five alerts (ServiceDown, OutboxStuck, DeadLettersGrowing, DeliveryFailures, ConsumerLagHigh). Each one links to its section of the [on-call runbook](docs/runbook.md), which says what it means, what to check and how to fix it. `monitoring/alerts.test.yml` tests that each one fires when it should and stays quiet when it should.
+- **Prometheus:** start the stack with `docker compose --profile monitoring up -d` and open http://localhost:9090 to see both services' metrics and the alerts.
+- **Game-day drills:** with the stack running, `./scripts/game-day.sh` stops Kafka and then breaks the social destination, and checks the system recovers the way the runbook says. CI runs it on every push.
+
 ## Project layout
 
 ```text
 media-asset-tracker/
   asset-api/              Java, Spring Boot, with its Dockerfile
   distribution-service/   Kotlin, Spring Boot, with its Dockerfile
+  docs/runbook.md         On-call runbook
+  monitoring/             Prometheus config, alert rules and their tests
+  scripts/                Game-day drills and the dead-letter replay
   docker-compose.yml
   README.md
 ```
@@ -174,7 +203,7 @@ media-asset-tracker/
 | 3 | Jan 4 to Jan 17 | Dockerfile, full stack in Compose, GitHub Actions CI | Done |
 | 4 | Jan 18 to Jan 31 | Kafka status-changed events | Done |
 | 5 | Feb 1 to Feb 14 | distribution-service in Kotlin with retries and a dead-letter topic | Done |
-| 6 | Feb 15 to Feb 28 | Health checks, metrics, structured logs, on-call runbook | Planned |
+| 6 | Feb 15 to Feb 28 | Health checks, metrics, structured logs, on-call runbook | Done |
 
 Stretch for March: a small React status page and a cloud deploy.
 

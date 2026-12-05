@@ -1,7 +1,7 @@
 /*
  * Programmer: Michael Soto
  * Date: 2026-12-04
- * Version: 0.5.0
+ * Version: 0.6.0
  * Intent: End-to-end tests of distribution-service: events go in on Kafka, deliveries
  *         come out in the database, the API and the dead-letter topic.
  * Decision: These run the whole app against real Kafka and PostgreSQL containers and put
@@ -10,7 +10,8 @@
  *           milliseconds so the failure tests stay fast. Where a test checks that nothing
  *           happened, it first sends a "marker" event on the same key, which Kafka delivers
  *           after the event under test, and waits for the marker; that proves the first
- *           event was handled instead of guessing with a sleep.
+ *           event was handled instead of guessing with a sleep. @AutoConfigureMetrics turns
+ *           on Prometheus, which Spring leaves off in tests, so the scrape can be checked.
  */
 package com.michaelsoto.distribution
 
@@ -25,7 +26,10 @@ import org.awaitility.kotlin.atMost
 import org.awaitility.kotlin.await
 import org.awaitility.kotlin.untilAsserted
 import org.junit.jupiter.api.Test
+import io.micrometer.core.instrument.MeterRegistry
+import org.hamcrest.Matchers.containsString
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
@@ -46,6 +50,7 @@ import kotlin.test.assertTrue
     ],
 )
 @AutoConfigureMockMvc
+@AutoConfigureMetrics
 @Import(TestcontainersConfiguration::class)
 class DistributionFlowTests {
 
@@ -63,6 +68,9 @@ class DistributionFlowTests {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var metrics: MeterRegistry
 
     /** Checks that a published clip is sent once to every destination. */
     @Test
@@ -148,6 +156,40 @@ class DistributionFlowTests {
         }
     }
 
+    /**
+     * Checks the runbook's replay: once the destination is back, putting the dead-lettered
+     * message back on the topic finishes the delivery without resending the others.
+     */
+    @Test
+    fun deadLetteredEventCanBeReplayedOnceTheDestinationRecovers() {
+        val clipId = UUID.randomUUID()
+        val eventId = UUID.randomUUID()
+        val deadLetteredBefore = metrics.counter("distribution.dead.lettered", "reason", "DeliveryFailedException").count()
+        destinations.failFor(clipId, "social")
+
+        send(clipId, event(clipId, "published", eventId))
+        val dead = readDeadLetter(clipId.toString())
+        await atMost WAIT untilAsserted {
+            assertEquals(DeliveryStatus.DEAD_LETTERED, deliveries.findByClipId(clipId).single { it.destination == "social" }.status)
+        }
+        assertEquals(
+            deadLetteredBefore + 1,
+            metrics.counter("distribution.dead.lettered", "reason", "DeliveryFailedException").count(),
+        )
+
+        destinations.recover(clipId, "social")
+        kafkaTemplate.send(TOPIC, dead.key(), dead.value()).get()
+
+        await atMost WAIT untilAsserted {
+            val rows = deliveries.findByClipId(clipId).associateBy { it.destination }
+            assertEquals(DeliveryStatus.SENT, rows.getValue("social").status)
+            assertEquals(5, rows.getValue("social").attempts)
+            assertEquals(1, rows.getValue("web").attempts)
+            assertTrue(deliveries.isProcessed(eventId))
+        }
+        assertEquals(3, destinations.sent.count { it.first == clipId })
+    }
+
     /** Checks that a message that is not an event goes straight to the dead-letter topic. */
     @Test
     fun unreadableMessageGoesStraightToTheDeadLetterTopic() {
@@ -192,6 +234,33 @@ class DistributionFlowTests {
     fun deliveriesApiRejectsABadClipId() {
         mockMvc.get("/api/v1/deliveries") { param("clipId", "not-a-uuid") }.andExpect {
             status { isBadRequest() }
+        }
+    }
+
+    /** Checks that readiness is UP and includes the Kafka listener check. */
+    @Test
+    fun readinessIncludesTheKafkaListeners() {
+        mockMvc.get("/actuator/health/readiness").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("UP") }
+            jsonPath("$.components.db.status") { value("UP") }
+            jsonPath("$.components.kafkaListeners.status") { value("UP") }
+            jsonPath("$.components.kafkaListeners.details['clip-events'].running") { value(true) }
+        }
+    }
+
+    /** Checks that Prometheus can scrape delivery counts, tagged with the application's name. */
+    @Test
+    fun prometheusEndpointPublishesDeliveryMetrics() {
+        val clipId = UUID.randomUUID()
+        send(clipId, event(clipId, "published"))
+        await atMost WAIT untilAsserted { assertEquals(3, deliveries.findByClipId(clipId).size) }
+
+        mockMvc.get("/actuator/prometheus").andExpect {
+            status { isOk() }
+            content { string(containsString("distribution_deliveries_total{application=\"distribution-service\"")) }
+            content { string(containsString("distribution_send_seconds_count")) }
+            content { string(containsString("distribution_events_processed_total")) }
         }
     }
 

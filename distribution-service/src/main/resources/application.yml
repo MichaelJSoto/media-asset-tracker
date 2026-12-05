@@ -1,6 +1,6 @@
 # Programmer: Michael Soto
 # Date: 2026-12-04
-# Version: 0.5.0
+# Version: 0.6.0
 # Intent: Runtime settings for distribution-service: its own PostgreSQL database, Kafka,
 #         where published clips go and how failed sends are retried.
 # Decision: Runs on port 8081 so it sits beside asset-api (8080) on one machine.
@@ -10,7 +10,9 @@
 #           a clip published before this service first started is still distributed.
 #           Three listener threads, one per partition. Retries wait 1s, 2s, then 4s, so a
 #           short outage heals itself while a long one ends in the dead-letter topic within
-#           seconds instead of blocking the clips behind it.
+#           seconds instead of blocking the clips behind it. For operations it matches
+#           asset-api: liveness and readiness probes (readiness needs the database and
+#           running Kafka listeners) and Prometheus metrics tagged with the app's name.
 
 server:
   port: 8081
@@ -55,6 +57,18 @@ logging:
     org.apache.kafka: warn
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,kafkaListeners
+  metrics:
+    tags:
+      application: ${spring.application.name}
