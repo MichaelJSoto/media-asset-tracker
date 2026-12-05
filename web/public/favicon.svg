@@ -1,0 +1,8 @@
+<!--
+Programmer: Michael Soto
+Date: 2026-12-05
+Version: 0.7.0
+Intent: The page's browser tab icon.
+Decision: A play mark in the page's rose on its plum background, drawn as SVG so it stays sharp at any size.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1a0f1f"/><path d="M11 9.5v13l11-6.5z" fill="#ff8fa3"/></svg>

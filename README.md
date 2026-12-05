@@ -1,14 +1,17 @@
 # Media Asset Tracker
 
-A small backend that tracks sports highlight clips from the moment they arrive to the moment they're published. Every clip moves through a fixed set of states (received, processing, ready, published, failed), and the API refuses moves that make no sense, like publishing a clip that never finished processing. Each status change goes out as a Kafka event. A second service, written in Kotlin, reads those events, sends every published clip to its destinations, records how each send went, retries when one fails and sets aside events it can't handle. Both services report their health, publish metrics and log in JSON, with an on-call runbook and alerts tested by breaking the system on purpose. It's a scaled-down version of the work behind a media platform: get the asset in, prove it's ready, send it out, and know when something is stuck.
+A small backend that tracks sports highlight clips from the moment they arrive to the moment they're published. Every clip moves through a fixed set of states (received, processing, ready, published, failed), and the API refuses moves that make no sense, like publishing a clip that never finished processing. Each status change goes out as a Kafka event. A second service, written in Kotlin, reads those events, sends every published clip to its destinations, records how each send went, retries when one fails and sets aside events it can't handle. Both services report their health, publish metrics and log in JSON, with an on-call runbook and alerts tested by breaking the system on purpose. A small React page lists every clip with its status, history and deliveries. It's a scaled-down version of the work behind a media platform: get the asset in, prove it's ready, send it out, and know when something is stuck.
 
 All clips are made-up sample data. There's no live sports feed and no API keys.
 
-**Status:** All 6 milestones done (set-up, clip API, containers, Kafka events, distribution service, production readiness), December 2026.
+**Status:** All 6 milestones done (set-up, clip API, containers, Kafka events, distribution service, production readiness), December 2026. The React clips page, the first stretch goal, is done too.
 
 ## How it fits together
 
 ```text
+browser --> web (React page, nginx) --/api-----------> asset-api
+                                    --/distribution--> distribution-service
+
 client --REST--> asset-api (Java) -------> PostgreSQL
                      |                    (clips, history, outbox)
                      | outbox relay sends
@@ -21,7 +24,7 @@ client --REST--> asset-api (Java) -------> PostgreSQL
                      +-- clip-status-changed.DLT <-- events that still fail
 ```
 
-All five pieces run together in Docker Compose. The two services never call each other or share a database; Kafka is the only link between them, so either one can be down or redeployed without the other noticing.
+All six pieces run together in Docker Compose. The two services never call each other or share a database; Kafka is the only link between them, so either one can be down or redeployed without the other noticing.
 
 ## Tech
 
@@ -34,7 +37,8 @@ All five pieces run together in Docker Compose. The two services never call each
 - Testcontainers: the tests start a real Kafka broker (and, for distribution-service, a real PostgreSQL) in Docker
 - Spring Boot Actuator health checks with liveness and readiness probes, Micrometer metrics for Prometheus, and structured JSON logs (Elastic Common Schema)
 - Prometheus alert rules, unit-tested with promtool, each linked to a section of the [on-call runbook](docs/runbook.md)
-- GitHub Actions on every push: tests both services against real PostgreSQL and Kafka, then builds both images, starts the full stack, moves a clip, reads its events off the topic, checks a published clip reached every destination, and runs game-day drills that take Kafka and a destination down on purpose
+- React 19 and TypeScript, built with Vite, tested with Vitest and Testing Library, and served by nginx, which also passes the page's API calls to the two services
+- GitHub Actions on every push: tests both services against real PostgreSQL and Kafka, then builds both images, starts the full stack, moves a clip, reads its events off the topic, checks a published clip reached every destination, runs game-day drills that take Kafka and a destination down on purpose, and lints, type-checks, tests and builds the clips page
 
 ## Run it locally
 
@@ -48,7 +52,7 @@ docker compose up --build
 
 This builds both service images, starts both databases and Kafka, and starts each service once what it needs is healthy. Then open http://localhost:8080/actuator/health (asset-api) and http://localhost:8081/actuator/health (distribution-service). Each should return `"status":"UP"` with its database listed as UP.
 
-The API docs are at http://localhost:8080/swagger-ui.html, where you can try every endpoint from the browser.
+The clips page is at http://localhost:3000. The API docs are at http://localhost:8080/swagger-ui.html, where you can try every endpoint from the browser.
 
 Stop it with `docker compose down`. Data stays in Docker volumes; `docker compose down -v` clears it.
 
@@ -73,6 +77,17 @@ cd distribution-service
 ```
 
 Its tests need only Docker Desktop: they start their own Kafka and PostgreSQL.
+
+The clips page needs Node 22, with both services running (from Compose or Maven):
+
+```bash
+cd web
+npm install
+npm run dev                           # http://localhost:3000, reloads as you edit
+npm test                              # the page's tests
+```
+
+`npm run build:demo` builds a copy that runs on made-up sample data with no services at all, for showing the page on its own.
 
 ## API
 
@@ -159,6 +174,18 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
 
 Once the cause is fixed, `./scripts/replay-dead-letters.sh CLIP_ID` puts the clip's dead-lettered events back on the main topic, and the delivery finishes. Replaying is safe to repeat: finished events are skipped, and destinations that already have the clip are not sent it again.
 
+## Clips page
+
+`web/` is a small React page for watching clips move through the pipeline.
+
+- **List:** every clip, newest first, with its sport, length, status and when it last changed, 20 to a page.
+- **Filters:** a button for each status showing how many clips have it, and a sport search. Both use the API's own filters, so the counts and the list always agree.
+- **Details:** clicking a clip opens its facts, which moves it may make next, its full status history and, once it's published, how the send to each destination went, including retries and dead-lettered sends.
+- **Live:** the page refreshes every 10 seconds while it's open in a visible tab.
+- **Errors:** if asset-api can't be reached, the page says so and offers to try again; if only distribution-service is down, the rest of the details still show.
+
+The page calls `/api/...` and `/distribution/...` on its own address. In development the Vite dev server passes those to ports 8080 and 8081; in Compose the page's nginx passes them to the services by name. Neither service needed CORS changes.
+
 ## Operations
 
 Both services are built to be run by someone on call, not only by the person who wrote them.
@@ -187,6 +214,7 @@ Both services are built to be run by someone on call, not only by the person who
 media-asset-tracker/
   asset-api/              Java, Spring Boot, with its Dockerfile
   distribution-service/   Kotlin, Spring Boot, with its Dockerfile
+  web/                    React clips page, with its Dockerfile and nginx config
   docs/runbook.md         On-call runbook
   monitoring/             Prometheus config, alert rules and their tests
   scripts/                Game-day drills and the dead-letter replay
@@ -205,7 +233,7 @@ media-asset-tracker/
 | 5 | Feb 1 to Feb 14 | distribution-service in Kotlin with retries and a dead-letter topic | Done |
 | 6 | Feb 15 to Feb 28 | Health checks, metrics, structured logs, on-call runbook | Done |
 
-Stretch for March: a small React status page and a cloud deploy.
+Stretch goals: the React clips page is done; a cloud deploy is the one left.
 
 ## Author
 

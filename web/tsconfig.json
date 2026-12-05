@@ -1,0 +1,14 @@
+/*
+ * Programmer: Michael Soto
+ * Date: 2026-12-05
+ * Version: 0.7.0
+ * Intent: Ties the app and tool configs together for tsc -b.
+ * Decision: Kept close to the Vite React template so upgrades stay simple; strict checks stay on.
+ */
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}

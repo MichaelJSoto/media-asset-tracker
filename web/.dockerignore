@@ -1,0 +1,10 @@
+# Programmer: Michael Soto
+# Date: 2026-12-05
+# Version: 0.7.0
+# Intent: Keeps the image build's context small and clean.
+# Decision: Packages and build output are rebuilt inside the image from package-lock.json,
+#           so copying the local ones would only slow the build and risk a mismatch.
+node_modules
+dist
+dist-demo
+*.tsbuildinfo

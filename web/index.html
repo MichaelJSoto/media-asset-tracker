@@ -1,0 +1,26 @@
+<!--
+Programmer: Michael Soto
+Date: 2026-12-05
+Version: 0.7.0
+Intent: The single HTML page that loads the React app.
+Decision: The page is dark from the first paint (color-scheme and theme-color match the
+          stylesheet), so it never flashes white while the script loads. The noscript line
+          says why the page is empty without JavaScript instead of leaving it blank.
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#1a0f1f" />
+    <meta name="description" content="Browse highlight clips, their status history and where they were delivered." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Clips · Media asset tracker</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>This page needs JavaScript to load the clips.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
