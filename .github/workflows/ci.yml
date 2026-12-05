@@ -1,15 +1,19 @@
 # Programmer: Michael Soto
-# Date: 2026-12-03
-# Version: 0.4.0
-# Intent: On every push and pull request, test asset-api, then build its Docker image
-#         and prove the whole stack starts, reports healthy and sends status events.
+# Date: 2026-12-04
+# Version: 0.5.0
+# Intent: On every push and pull request, test both services, then build their Docker
+#         images and prove the whole stack starts, sends status events and distributes
+#         a published clip.
 # Decision: The tests check the real database connection, so the first job starts a
 #           PostgreSQL 17 service container with the same credentials as
 #           docker-compose.yml instead of mocking the database. The second job only runs
 #           once the tests pass. It starts the stack with the same docker-compose.yml used
 #           on a laptop, so CI checks the exact file a reviewer would run, then moves a
-#           clip and reads its events back off the Kafka topic. The image is
-#           built but not published; publishing waits for the cloud deploy.
+#           clip, reads its events back off the Kafka topic, publishes it and checks that
+#           distribution-service sent it to every destination. distribution-service's tests
+#           start their own Kafka and PostgreSQL with Testcontainers, so that job needs
+#           only the Docker that GitHub's runners already have. Images are built but not
+#           published; publishing waits for the cloud deploy.
 
 name: CI
 
@@ -48,20 +52,38 @@ jobs:
       - name: Build and test
         run: ./mvnw -B -ntp verify
 
-  # Job 2: build the image and smoke-test the full stack in Docker Compose.
+  # Job 2: compile and test the Kotlin service against Testcontainers Kafka and PostgreSQL.
+  distribution-service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: distribution-service
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
+
+  # Job 3: build both images and smoke-test the full stack in Docker Compose.
   stack:
-    needs: asset-api
+    needs: [asset-api, distribution-service]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build the asset-api image
-        run: docker compose build asset-api
+      - name: Build the service images
+        run: docker compose build asset-api distribution-service
       - name: Start the stack and wait until every service is healthy
         run: docker compose up -d --wait --wait-timeout 180
-      - name: Check the health endpoint reports the database UP
+      - name: Check both health endpoints report their database UP
         run: |
-          curl -fsS http://localhost:8080/actuator/health | tee health.json
-          jq -e '.status == "UP" and .components.db.status == "UP"' health.json
+          for port in 8080 8081; do
+            curl -fsS "http://localhost:$port/actuator/health" | tee health.json
+            jq -e '.status == "UP" and .components.db.status == "UP"' health.json
+          done
       - name: Create a clip and move it through the API
         run: |
           curl -fsS -X POST http://localhost:8080/api/v1/clips \
@@ -80,6 +102,21 @@ jobs:
           test "$(grep -c "^$CLIP_ID|" events.txt)" -eq 2
           grep "^$CLIP_ID|" events.txt | tail -n 1 | cut -d'|' -f2- \
             | jq -e '.fromStatus == "received" and .toStatus == "processing"'
+      - name: Publish the clip and check it reached every destination
+        run: |
+          for status in ready published; do
+            curl -fsS -X POST "http://localhost:8080/api/v1/clips/$CLIP_ID/transitions" \
+              -H 'Content-Type: application/json' -d "{\"to\":\"$status\"}"
+          done
+          for i in $(seq 1 30); do
+            curl -fsS "http://localhost:8081/api/v1/deliveries?clipId=$CLIP_ID" > deliveries.json
+            if jq -e 'length == 3 and all(.status == "SENT")' deliveries.json > /dev/null; then
+              jq . deliveries.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Deliveries never reached SENT:"; cat deliveries.json; exit 1
       - name: Show service logs if anything failed
         if: failure()
         run: docker compose logs

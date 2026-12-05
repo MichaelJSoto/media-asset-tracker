@@ -1,8 +1,8 @@
 # Programmer: Michael Soto
-# Date: 2026-12-03
-# Version: 0.4.0
+# Date: 2026-12-04
+# Version: 0.5.0
 # Intent: Local infrastructure for the media asset tracker. One command starts the whole
-#         stack: PostgreSQL, Kafka and asset-api.
+#         stack: both databases, Kafka, asset-api and distribution-service.
 # Decision: PostgreSQL 17 with a named volume, so clip data survives restarts. The
 #           credentials are local development defaults that match application.yml.
 #           asset-api waits until PostgreSQL passes its health check before it starts,
@@ -11,8 +11,11 @@
 #           and run the app from Maven. Kafka runs as a single node in KRaft mode (no
 #           ZooKeeper) with two listeners: kafka:19092 for containers on this network
 #           and localhost:9092 for tools and the app on your machine. Topics are not
-#           auto-created; asset-api creates clip-status-changed itself on startup.
-#           distribution-service joins this file in Milestone 5.
+#           auto-created; each service declares the topics it uses on startup.
+#           distribution-service has its own PostgreSQL (distribution-db, port 5433 on
+#           your machine), because the two services never share a database; they only
+#           share the Kafka topic. Set SIMULATED_FAILURES=social (or any destination) to
+#           watch retries and the dead-letter topic in action.
 
 services:
   postgres:
@@ -73,5 +76,40 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  distribution-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: distribution
+      POSTGRES_USER: distribution
+      POSTGRES_PASSWORD: distribution
+    ports:
+      - "5433:5432"
+    volumes:
+      - distribution-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U distribution -d distribution"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  distribution-service:
+    build: ./distribution-service
+    image: media-asset-tracker/distribution-service:local
+    environment:
+      DB_URL: jdbc:postgresql://distribution-db:5432/distribution
+      DB_USERNAME: distribution
+      DB_PASSWORD: distribution
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      SIMULATED_FAILURES: ${SIMULATED_FAILURES:-}
+    ports:
+      - "8081:8081"
+    depends_on:
+      distribution-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  distribution-data:

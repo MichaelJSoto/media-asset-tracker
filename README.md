@@ -1,10 +1,10 @@
 # Media Asset Tracker
 
-A small backend that tracks sports highlight clips from the moment they arrive to the moment they're published. Every clip moves through a fixed set of states (received, processing, ready, published, failed), and the API refuses moves that make no sense, like publishing a clip that never finished processing. Each status change goes out as a Kafka event, and a second service (coming next) will pick those events up that records where the clip was sent and retries when a send fails. It's a scaled-down version of the work behind a media platform: get the asset in, prove it's ready, send it out, and know when something is stuck.
+A small backend that tracks sports highlight clips from the moment they arrive to the moment they're published. Every clip moves through a fixed set of states (received, processing, ready, published, failed), and the API refuses moves that make no sense, like publishing a clip that never finished processing. Each status change goes out as a Kafka event. A second service, written in Kotlin, reads those events, sends every published clip to its destinations, records how each send went, retries when one fails and sets aside events it can't handle. It's a scaled-down version of the work behind a media platform: get the asset in, prove it's ready, send it out, and know when something is stuck.
 
 All clips are made-up sample data. There's no live sports feed and no API keys.
 
-**Status:** Milestones 1 to 4 of 6 done (set-up, clip API, containers, Kafka events), December 2026.
+**Status:** Milestones 1 to 5 of 6 done (set-up, clip API, containers, Kafka events, distribution service), December 2026.
 
 ## How it fits together
 
@@ -14,23 +14,25 @@ client --REST--> asset-api (Java) -------> PostgreSQL
                      | outbox relay sends
                      | clip-status-changed events
                      v
-                   Kafka --> distribution-service (Kotlin)
-                             records each send, retries,
-                             parks bad events in a dead-letter topic
+                   Kafka --> distribution-service (Kotlin) ---> PostgreSQL
+                     ^         sends published clips,    (deliveries,
+                     |         retries failed sends       processed events)
+                     |              |
+                     +-- clip-status-changed.DLT <-- events that still fail
 ```
 
-asset-api, PostgreSQL and Kafka run today, together in Docker Compose. distribution-service arrives in Milestone 5.
+All five pieces run together in Docker Compose. The two services never call each other or share a database; Kafka is the only link between them, so either one can be down or redeployed without the other noticing.
 
 ## Tech
 
-- Java 21, Spring Boot 4, Maven
-- PostgreSQL 17, run in Docker Compose, with the schema managed by Flyway migrations
+- Java 21 (asset-api) and Kotlin 2 (distribution-service), both on Spring Boot 4 and Maven
+- PostgreSQL 17, one database per service, run in Docker Compose, with each schema managed by Flyway migrations
 - OpenAPI docs generated from the code by springdoc
-- Docker: a two-stage image for asset-api (JDK to build, JRE only to run) that runs as a non-root user, with a health check
+- Docker: a two-stage image per service (JDK to build, JRE only to run) that runs as a non-root user, with a health check
 - Kafka 4 in KRaft mode, with a status event for every clip move, sent through a transactional outbox so no event is lost or sent for a change that rolled back
-- Testcontainers: the tests start a real Kafka broker in Docker
-- GitHub Actions on every push: tests against real PostgreSQL and Kafka, then builds the image, starts the full stack, moves a clip and reads its events off the topic
-- Planned: Kotlin
+- Spring Kafka retries with exponential backoff and a dead-letter topic for events that can't be delivered
+- Testcontainers: the tests start a real Kafka broker (and, for distribution-service, a real PostgreSQL) in Docker
+- GitHub Actions on every push: tests both services against real PostgreSQL and Kafka, then builds both images, starts the full stack, moves a clip, reads its events off the topic and checks a published clip reached every destination
 
 ## Run it locally
 
@@ -42,11 +44,11 @@ You only need Docker Desktop.
 docker compose up --build
 ```
 
-This builds the asset-api image, starts PostgreSQL and Kafka, and starts asset-api once both are healthy. Then open http://localhost:8080/actuator/health. It should return `"status":"UP"` with the database listed as UP.
+This builds both service images, starts both databases and Kafka, and starts each service once what it needs is healthy. Then open http://localhost:8080/actuator/health (asset-api) and http://localhost:8081/actuator/health (distribution-service). Each should return `"status":"UP"` with its database listed as UP.
 
 The API docs are at http://localhost:8080/swagger-ui.html, where you can try every endpoint from the browser.
 
-Stop it with `docker compose down`. Clip data stays in a Docker volume; `docker compose down -v` clears it.
+Stop it with `docker compose down`. Data stays in Docker volumes; `docker compose down -v` clears it.
 
 ### While coding
 
@@ -59,6 +61,16 @@ cd asset-api
 ```
 
 To run the tests, keep PostgreSQL running and Docker Desktop open, then use `./mvnw verify` (on Windows: `.\mvnw.cmd verify`). The tests start their own Kafka broker in Docker with Testcontainers.
+
+distribution-service works the same way from its own folder, against its own database:
+
+```bash
+docker compose up -d distribution-db kafka
+cd distribution-service
+./mvnw spring-boot:run                # runs on port 8081
+```
+
+Its tests need only Docker Desktop: they start their own Kafka and PostgreSQL.
 
 ## API
 
@@ -117,12 +129,38 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --formatter-property print.key=true
 ```
 
+## Distribution
+
+distribution-service reads every event on `clip-status-changed`. Only a move to `published` matters to it; every other status is noted and skipped. A published clip is sent to each destination (web, mobile-app and social; the sends are simulated, since the real destinations are out of scope) and each try is saved as a delivery.
+
+- **Duplicates:** an event whose `eventId` was already handled is skipped, so Kafka's at-least-once delivery never sends a clip twice.
+- **Retries:** if a destination fails, the event is retried after 1, 2 and 4 seconds. Destinations that already have the clip are skipped on a retry.
+- **Dead-letter topic:** if a destination still fails after the last retry, the event is copied to `clip-status-changed.DLT` with the error in its headers, its delivery is marked `DEAD_LETTERED`, and the service moves on to the next event. A message that isn't a readable event, or has an event type or schema version this service doesn't know, goes there right away with no retries.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | /api/v1/deliveries?clipId= | List a clip's deliveries: destination, status (SENT, FAILED, DEAD_LETTERED), attempts and the last error |
+
+To watch the retries and the dead-letter topic, start the stack with one destination set to fail:
+
+```bash
+SIMULATED_FAILURES=social docker compose up --build
+```
+
+Publish a clip, and its social delivery ends as `DEAD_LETTERED` after 4 attempts while web and mobile-app show `SENT`. To read the dead-letter topic:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:19092 --topic clip-status-changed.DLT --from-beginning \
+  --formatter-property print.key=true
+```
+
 ## Project layout
 
 ```text
 media-asset-tracker/
   asset-api/              Java, Spring Boot, with its Dockerfile
-  distribution-service/   Kotlin, Spring Boot (Milestone 5)
+  distribution-service/   Kotlin, Spring Boot, with its Dockerfile
   docker-compose.yml
   README.md
 ```
@@ -135,7 +173,7 @@ media-asset-tracker/
 | 2 | Dec 21 to Jan 3 | asset-api: endpoints, status rules, validation, API docs, tests, Postman collection | Done |
 | 3 | Jan 4 to Jan 17 | Dockerfile, full stack in Compose, GitHub Actions CI | Done |
 | 4 | Jan 18 to Jan 31 | Kafka status-changed events | Done |
-| 5 | Feb 1 to Feb 14 | distribution-service in Kotlin with retries and a dead-letter topic | Planned |
+| 5 | Feb 1 to Feb 14 | distribution-service in Kotlin with retries and a dead-letter topic | Done |
 | 6 | Feb 15 to Feb 28 | Health checks, metrics, structured logs, on-call runbook | Planned |
 
 Stretch for March: a small React status page and a cloud deploy.

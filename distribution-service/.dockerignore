@@ -1,0 +1,16 @@
+# Programmer: Michael Soto
+# Date: 2026-12-04
+# Version: 0.5.0
+# Intent: Keep the Docker build context to what the image needs.
+# Decision: Leave out build output and editor files, so a local target/ folder never
+#           sneaks into the image and the context stays small and fast to send.
+
+target/
+.idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+Dockerfile
+.dockerignore
