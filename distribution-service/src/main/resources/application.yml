@@ -1,0 +1,60 @@
+# Programmer: Michael Soto
+# Date: 2026-12-04
+# Version: 0.5.0
+# Intent: Runtime settings for distribution-service: its own PostgreSQL database, Kafka,
+#         where published clips go and how failed sends are retried.
+# Decision: Runs on port 8081 so it sits beside asset-api (8080) on one machine.
+#           Connection values fall back to the local Docker Compose defaults and are
+#           overridden by environment variables in CI or a deploy; the local password is
+#           for development only. A new consumer group starts from the earliest event, so
+#           a clip published before this service first started is still distributed.
+#           Three listener threads, one per partition. Retries wait 1s, 2s, then 4s, so a
+#           short outage heals itself while a long one ends in the dead-letter topic within
+#           seconds instead of blocking the clips behind it.
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: distribution-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/distribution}
+    username: ${DB_USERNAME:distribution}
+    password: ${DB_PASSWORD:distribution}
+  mvc:
+    problemdetails:
+      enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+    listener:
+      concurrency: 3
+
+distribution:
+  topic: clip-status-changed
+  dead-letter-topic: clip-status-changed.DLT
+  consumer-group: distribution-service
+  partitions: 3
+  destinations:
+    - web
+    - mobile-app
+    - social
+  simulated-failures: ${SIMULATED_FAILURES:}
+  retry:
+    max-retries: 3
+    initial-interval: 1s
+    multiplier: 2.0
+    max-interval: 10s
+
+logging:
+  level:
+    org.apache.kafka: warn
+
+management:
+  endpoint:
+    health:
+      show-details: always
