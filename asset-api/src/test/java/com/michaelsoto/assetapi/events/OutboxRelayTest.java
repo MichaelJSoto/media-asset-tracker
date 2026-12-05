@@ -1,11 +1,12 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-03
- * Version: 0.4.0
+ * Date: 2026-12-04
+ * Version: 0.6.0
  * Intent: Unit tests of how the outbox relay handles Kafka answering yes or no.
  * Decision: Kafka and the database are replaced with Mockito mocks, so these tests can
  *           make a send fail on demand and run in milliseconds. The end-to-end tests in
- *           ClipEventsTests cover the happy path against real systems.
+ *           ClipEventsTests cover the happy path against real systems. A simple in-memory
+ *           meter registry checks that sends and failures are counted.
  */
 package com.michaelsoto.assetapi.events;
 
@@ -24,6 +25,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -35,6 +39,7 @@ class OutboxRelayTest {
     private static final Instant NOW = Instant.parse("2026-12-03T15:00:00Z");
 
     private KafkaTemplate<String, String> kafka;
+    private MeterRegistry metrics;
     private OutboxRelay relay;
 
     /** Builds a relay with a mocked Kafka producer and a fixed clock before each test. */
@@ -42,10 +47,11 @@ class OutboxRelayTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         kafka = mock(KafkaTemplate.class);
-        EventsProperties properties = new EventsProperties(
-                "clip-status-changed", 3, true, Duration.ofMillis(500), 100, Duration.ofSeconds(1));
+        metrics = new SimpleMeterRegistry();
+        EventsProperties properties = new EventsProperties("clip-status-changed", 3, true,
+                Duration.ofMillis(500), 100, Duration.ofSeconds(1), Duration.ofMinutes(2));
         relay = new OutboxRelay(mock(OutboxEventRepository.class), kafka, mock(TransactionTemplate.class),
-                properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                properties, metrics, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     /** Checks that acknowledged events are stamped as sent with the clock's time. */
@@ -62,6 +68,8 @@ class OutboxRelayTest {
         assertThat(first.getSentAt()).isEqualTo(NOW);
         assertThat(second.getSentAt()).isEqualTo(NOW);
         assertThat(first.getAttempts()).isEqualTo(1);
+        assertThat(metrics.counter("outbox.sent").count()).isEqualTo(2);
+        assertThat(metrics.counter("outbox.send.failures").count()).isZero();
     }
 
     /** Checks that a failed send is recorded and stops the batch, so later events cannot overtake it. */
@@ -80,6 +88,8 @@ class OutboxRelayTest {
         assertThat(first.getLastError()).contains("broker down");
         assertThat(second.getAttempts()).isZero();
         verify(kafka, never()).send("clip-status-changed", "clip-b", "{\"n\":2}");
+        assertThat(metrics.counter("outbox.send.failures").count()).isEqualTo(1);
+        assertThat(metrics.counter("outbox.sent").count()).isZero();
     }
 
     /** Checks that a very long error is cut to fit the database column. */

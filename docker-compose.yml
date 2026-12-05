@@ -1,6 +1,6 @@
 # Programmer: Michael Soto
 # Date: 2026-12-04
-# Version: 0.5.0
+# Version: 0.6.0
 # Intent: Local infrastructure for the media asset tracker. One command starts the whole
 #         stack: both databases, Kafka, asset-api and distribution-service.
 # Decision: PostgreSQL 17 with a named volume, so clip data survives restarts. The
@@ -15,7 +15,9 @@
 #           distribution-service has its own PostgreSQL (distribution-db, port 5433 on
 #           your machine), because the two services never share a database; they only
 #           share the Kafka topic. Set SIMULATED_FAILURES=social (or any destination) to
-#           watch retries and the dead-letter topic in action.
+#           watch retries and the dead-letter topic in action. Prometheus, with the
+#           runbook's alert rules, starts only with the monitoring profile
+#           (docker compose --profile monitoring up -d) and answers on port 9090.
 
 services:
   postgres:
@@ -109,6 +111,17 @@ services:
       kafka:
         condition: service_healthy
     restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["monitoring"]
+    volumes:
+      - ./monitoring:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - asset-api
+      - distribution-service
 
 volumes:
   pgdata:

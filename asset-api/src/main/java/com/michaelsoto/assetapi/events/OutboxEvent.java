@@ -1,7 +1,7 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-03
- * Version: 0.4.0
+ * Date: 2026-12-04
+ * Version: 0.6.0
  * Intent: One row of the outbox: an event waiting to be sent to Kafka, or already sent.
  * Decision: The payload is stored as the exact JSON text that will be sent, so the relay
  *           never rebuilds it and what was saved is what goes out. Failures are counted
@@ -130,6 +130,11 @@ public class OutboxEvent {
     /** @return the JSON payload */
     public String getPayload() {
         return payload;
+    }
+
+    /** @return when the event was recorded */
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 
     /** @return when Kafka acknowledged it, or null while unsent */

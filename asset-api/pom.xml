@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Programmer: Michael Soto
-  Date: 2026-12-03
-  Version: 0.4.0
+  Date: 2026-12-04
+  Version: 0.6.0
   Intent: Maven build for asset-api, the clip-tracking service in the media asset tracker.
   Decision: Spring Boot 4 on Java 21 (a long-term support release). Flyway keeps the
             schema in versioned SQL files, and springdoc builds the API docs page.
             Milestone 4 adds Spring for Apache Kafka to publish status events, and
             Testcontainers so the event tests run against a real Kafka broker that
-            starts fresh for every test run.
+            starts fresh for every test run. Milestone 6 adds the Prometheus registry,
+            so metrics can be scraped from /actuator/prometheus.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -23,7 +24,7 @@
 
     <groupId>com.michaelsoto</groupId>
     <artifactId>asset-api</artifactId>
-    <version>0.4.0</version>
+    <version>0.6.0</version>
     <name>asset-api</name>
     <description>Tracks sports highlight clips from ingest to publishing</description>
 
@@ -48,6 +49,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

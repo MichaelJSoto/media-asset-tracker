@@ -1,6 +1,6 @@
 # Programmer: Michael Soto
 # Date: 2026-12-04
-# Version: 0.5.0
+# Version: 0.6.0
 # Intent: On every push and pull request, test both services, then build their Docker
 #         images and prove the whole stack starts, sends status events and distributes
 #         a published clip.
@@ -13,7 +13,10 @@
 #           distribution-service sent it to every destination. distribution-service's tests
 #           start their own Kafka and PostgreSQL with Testcontainers, so that job needs
 #           only the Docker that GitHub's runners already have. Images are built but not
-#           published; publishing waits for the cloud deploy.
+#           published; publishing waits for the cloud deploy. A separate job checks the
+#           Prometheus config and unit-tests the alert rules with promtool. Last, the stack
+#           job runs the game-day drills: it stops Kafka and breaks a destination on
+#           purpose, and checks the system recovers the way docs/runbook.md says.
 
 name: CI
 
@@ -69,8 +72,22 @@ jobs:
         run: ./mvnw -B -ntp verify
 
   # Job 3: build both images and smoke-test the full stack in Docker Compose.
+  # Check the Prometheus config and unit-test the alert rules.
+  monitoring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the Prometheus config and alert rules
+        run: |
+          docker run --rm -v "$PWD/monitoring:/rules" -w /rules --entrypoint promtool \
+            prom/prometheus:v3.5.0 check config prometheus.yml
+      - name: Test that each alert fires when it should and stays quiet when it should
+        run: |
+          docker run --rm -v "$PWD/monitoring:/rules" -w /rules --entrypoint promtool \
+            prom/prometheus:v3.5.0 test rules alerts.test.yml
+
   stack:
-    needs: [asset-api, distribution-service]
+    needs: [asset-api, distribution-service, monitoring]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -78,12 +95,17 @@ jobs:
         run: docker compose build asset-api distribution-service
       - name: Start the stack and wait until every service is healthy
         run: docker compose up -d --wait --wait-timeout 180
-      - name: Check both health endpoints report their database UP
+      - name: Check both services are healthy, ready and publishing metrics
         run: |
           for port in 8080 8081; do
             curl -fsS "http://localhost:$port/actuator/health" | tee health.json
             jq -e '.status == "UP" and .components.db.status == "UP"' health.json
+            curl -fsS "http://localhost:$port/actuator/health/readiness" | jq -e '.status == "UP"'
+            curl -fsS "http://localhost:$port/actuator/prometheus" -o metrics.txt
+            grep -q '^jvm_memory_used_bytes' metrics.txt
           done
+          curl -fsS http://localhost:8080/actuator/health | jq -e '.components.outbox.status == "UP"'
+          curl -fsS http://localhost:8081/actuator/health | jq -e '.components.kafkaListeners.status == "UP"'
       - name: Create a clip and move it through the API
         run: |
           curl -fsS -X POST http://localhost:8080/api/v1/clips \
@@ -117,6 +139,8 @@ jobs:
             sleep 2
           done
           echo "Deliveries never reached SENT:"; cat deliveries.json; exit 1
+      - name: Run the game-day drills (Kafka outage, destination outage and replay)
+        run: ./scripts/game-day.sh
       - name: Show service logs if anything failed
         if: failure()
         run: docker compose logs

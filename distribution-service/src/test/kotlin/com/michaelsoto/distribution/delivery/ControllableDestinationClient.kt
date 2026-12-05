@@ -1,10 +1,11 @@
 /*
  * Programmer: Michael Soto
  * Date: 2026-12-04
- * Version: 0.5.0
+ * Version: 0.6.0
  * Intent: A destination client for tests that records every send and fails on demand.
  * Decision: Failures are set per clip and destination, so tests running in the same
- *           application never trip over each other's failures.
+ *           application never trip over each other's failures. A failure can also be
+ *           cleared, to test a destination that comes back after an outage.
  */
 package com.michaelsoto.distribution.delivery
 
@@ -30,6 +31,16 @@ class ControllableDestinationClient : DestinationClient {
      */
     fun failFor(clipId: UUID, destination: String, times: Int = Int.MAX_VALUE) {
         failures[clipId to destination] = times
+    }
+
+    /**
+     * Makes a destination work again for one clip.
+     *
+     * @param clipId the clip
+     * @param destination the destination
+     */
+    fun recover(clipId: UUID, destination: String) {
+        failures.remove(clipId to destination)
     }
 
     /** Fails if a failure is set for this clip and destination, otherwise records the send. */

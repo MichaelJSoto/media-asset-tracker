@@ -2,7 +2,7 @@
 <!--
   Programmer: Michael Soto
   Date: 2026-12-04
-  Version: 0.5.0
+  Version: 0.6.0
   Intent: Maven build for distribution-service, the Kotlin service that reads clip status
           events from Kafka and sends published clips to their destinations.
   Decision: Same Spring Boot 4 and Java 21 base as asset-api, so both services share
@@ -11,7 +11,8 @@
             Plain JDBC (JdbcClient) instead of JPA: the tables are small and the SQL
             stays visible, and Kotlin data classes map to rows without extra plugins.
             Tests start real Kafka and PostgreSQL containers with Testcontainers, so
-            the service needs nothing installed to test except Docker.
+            the service needs nothing installed to test except Docker. Milestone 6
+            adds the Prometheus registry for /actuator/prometheus.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -26,7 +27,7 @@
 
     <groupId>com.michaelsoto</groupId>
     <artifactId>distribution-service</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
     <name>distribution-service</name>
     <description>Sends published clips to their destinations, with retries and a dead-letter topic</description>
 
@@ -46,6 +47,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -80,6 +85,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

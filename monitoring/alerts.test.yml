@@ -1,0 +1,110 @@
+# Programmer: Michael Soto
+# Date: 2026-12-04
+# Version: 0.6.0
+# Intent: Unit tests for the alert rules, run with promtool test rules.
+# Decision: Each alert gets a case where it fires and, where it matters, a case where it
+#           must stay quiet, so a typo in a metric name or threshold fails CI instead of
+#           silently never paging anyone.
+
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # The oldest unsent event ages one minute per sample; past 120s for a minute, it fires.
+  - interval: 1m
+    input_series:
+      - series: 'outbox_oldest_age_seconds{application="asset-api"}'
+        values: '0 60 120 180 240 300'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OutboxStuck
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: OutboxStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Clip events have waited 4m 0s to reach Kafka"
+              runbook: docs/runbook.md#outboxstuck
+
+  # A busy minute where events wait 30 seconds is normal and must not page.
+  - interval: 1m
+    input_series:
+      - series: 'outbox_oldest_age_seconds{application="asset-api"}'
+        values: '30 30 30 30 30 30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OutboxStuck
+        exp_alerts: []
+
+  # One dead-lettered event fires the alert at once.
+  - interval: 1m
+    input_series:
+      - series: 'distribution_dead_lettered_total{application="distribution-service", reason="DeliveryFailedException"}'
+        values: '0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DeadLettersGrowing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: DeadLettersGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Clip events moved to the dead-letter topic in the last 15 minutes: about 1"
+              runbook: docs/runbook.md#deadlettersgrowing
+
+  # A service that stops answering scrapes for over a minute fires ServiceDown.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="distribution-service", instance="distribution-service:8081"}'
+        values: '1 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: distribution-service
+              instance: distribution-service:8081
+            exp_annotations:
+              summary: "distribution-service is not answering metrics scrapes"
+              runbook: docs/runbook.md#servicedown
+
+  # Steady failures to one destination fire a warning that names it.
+  - interval: 1m
+    input_series:
+      - series: 'distribution_deliveries_total{application="distribution-service", destination="social", outcome="failed"}'
+        values: '0+4x12'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: DeliveryFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              destination: social
+            exp_annotations:
+              summary: "Sends to social keep failing"
+              runbook: docs/runbook.md#deliveryfailures
+
+  # Lag above 100 for five minutes fires; a short spike does not.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_consumer_fetch_manager_records_lag_max{application="distribution-service", client_id="c1"}'
+        values: '500 500 0 500 500 500 500 500 500 500'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ConsumerLagHigh
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: ConsumerLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "distribution-service is 500 events behind"
+              runbook: docs/runbook.md#consumerlaghigh

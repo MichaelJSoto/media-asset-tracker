@@ -1,0 +1,58 @@
+# Programmer: Michael Soto
+# Date: 2026-12-04
+# Version: 0.6.0
+# Intent: The alerts an on-call engineer gets for the media asset tracker. Each one has a
+#         section with the same name in docs/runbook.md that says what to check and do.
+# Decision: Alerts fire on symptoms a person must act on, not on every error. A short
+#           outage that retries fix on their own stays quiet: the outbox alert waits for
+#           an event older than two minutes, the same limit asset-api's health check uses,
+#           and lag must stay high for five minutes. Dead letters page right away,
+#           because a clip in the dead-letter topic will never reach that destination
+#           until someone replays it. promtool tests these rules in CI (alerts.test.yml).
+
+groups:
+  - name: media-asset-tracker
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"asset-api|distribution-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering metrics scrapes"
+          runbook: docs/runbook.md#servicedown
+
+      - alert: OutboxStuck
+        expr: max(outbox_oldest_age_seconds{application="asset-api"}) > 120
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Clip events have waited {{ $value | humanizeDuration }} to reach Kafka"
+          runbook: docs/runbook.md#outboxstuck
+
+      - alert: DeadLettersGrowing
+        expr: sum(increase(distribution_dead_lettered_total{application="distribution-service"}[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Clip events moved to the dead-letter topic in the last 15 minutes: about {{ $value | printf "%.0f" }}'
+          runbook: docs/runbook.md#deadlettersgrowing
+
+      - alert: DeliveryFailures
+        expr: sum by (destination) (rate(distribution_deliveries_total{application="distribution-service", outcome="failed"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sends to {{ $labels.destination }} keep failing"
+          runbook: docs/runbook.md#deliveryfailures
+
+      - alert: ConsumerLagHigh
+        expr: max(kafka_consumer_fetch_manager_records_lag_max{application="distribution-service"}) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "distribution-service is {{ $value | humanize }} events behind"
+          runbook: docs/runbook.md#consumerlaghigh

@@ -1,7 +1,7 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-03
- * Version: 0.4.0
+ * Date: 2026-12-04
+ * Version: 0.6.0
  * Intent: Database access for the outbox table.
  * Decision: The relay claims unsent rows with FOR UPDATE SKIP LOCKED, so if more than
  *           one copy of asset-api runs, each row is claimed by one relay at a time and
@@ -10,6 +10,7 @@
 package com.michaelsoto.assetapi.events;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -43,4 +44,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
 
     /** @return how many events are still waiting to be sent */
     long countBySentAtIsNull();
+
+    /** @return the oldest event still waiting to be sent, if any */
+    Optional<OutboxEvent> findFirstBySentAtIsNullOrderByIdAsc();
 }
