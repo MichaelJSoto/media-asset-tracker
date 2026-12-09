@@ -1,3 +1,6 @@
-# Keep the Maven wrapper scripts runnable on every OS.
-/asset-api/mvnw text eol=lf
+# Keep the shell scripts, both Maven wrappers included, runnable on every OS. On a
+# Windows checkout Git would give them CRLF line endings, and the Linux shell that runs
+# them in a Docker build, CI or WSL reads each CR as part of the command.
+mvnw text eol=lf
+*.sh text eol=lf
 *.cmd text eol=crlf
