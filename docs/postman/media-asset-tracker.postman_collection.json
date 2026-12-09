@@ -1,0 +1,1722 @@
+{
+  "info": {
+    "_postman_id": "25d0a5ee-153a-4a36-9b77-881c6e80ef14",
+    "name": "Media Asset Tracker: asset-api v1",
+    "description": "Author: Michael Soto\n\nREST API for the media asset tracker's asset-api (Java 21, Spring Boot 4, PostgreSQL).\n\nRun the folders in order with the Collection Runner against a local stack (`docker compose up --build`). The same collection is in the repository at docs/postman/. Folder 1 saves `clipId`; folder 4 saves `failedClipId`.\n\nStatus moves allowed:\n- received: processing, failed\n- processing: ready, failed\n- ready: published, failed\n- failed: received (retry)\n- published: none (final)\n\nErrors are RFC 9457 problem details.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Clips",
+      "item": [
+        {
+          "name": "Create clip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Location header points at the new clip\", () => {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/v1/clips/\" + c.id);",
+                  "});",
+                  "pm.test(\"New clip starts in received\", () => {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.status).to.eql(\"received\");",
+                  "    pm.expect(c.allowedTransitions).to.have.members([\"processing\", \"failed\"]);",
+                  "    pm.collectionVariables.set(\"clipId\", c.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "2753636c-5b99-4cb0-bf2e-2ed9778d4204",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips"
+              ]
+            },
+            "description": "Creates a clip in `received`. Returns 201 with a Location header."
+          },
+          "response": [
+            {
+              "id": "ee330d3a-ec6d-4b8f-930b-91145c11b5da",
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips"
+                  ]
+                },
+                "description": "Creates a clip in `received`. Returns 201 with a Location header."
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "Location",
+                  "value": "/api/v1/clips/3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\",\n  \"status\": \"received\",\n  \"failureReason\": null,\n  \"allowedTransitions\": [\n    \"processing\",\n    \"failed\"\n  ],\n  \"createdAt\": \"2026-12-22T14:05:11Z\",\n  \"updatedAt\": \"2026-12-22T14:05:11Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get clip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Same clip comes back\", () => {",
+                  "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"clipId\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "cf564de0-73ba-4812-be4c-3d220476d9d2",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}"
+              ]
+            },
+            "description": "Returns one clip by id."
+          },
+          "response": [
+            {
+              "id": "95dccf4d-169d-4965-bf0d-ef7a6bf5e6df",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}"
+                  ]
+                },
+                "description": "Returns one clip by id."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\",\n  \"status\": \"received\",\n  \"failureReason\": null,\n  \"allowedTransitions\": [\n    \"processing\",\n    \"failed\"\n  ],\n  \"createdAt\": \"2026-12-22T14:05:11Z\",\n  \"updatedAt\": \"2026-12-22T14:05:11Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "List clips (filter and page)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Page shape and filter hold\", () => {",
+                  "    const r = pm.response.json();",
+                  "    pm.expect(r).to.have.keys(\"content\", \"page\");",
+                  "    pm.expect(r.page).to.have.keys(\"number\", \"size\", \"totalElements\", \"totalPages\");",
+                  "    r.content.forEach(c => pm.expect(c.status).to.eql(\"received\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "a8601a19-23f7-4b2b-957b-95e90f9cec63",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips?status=received&sport=soccer&page=0&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "received"
+                },
+                {
+                  "key": "sport",
+                  "value": "soccer"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Lists clips, newest first. Filters: `status`, `sport`. Paging: `page` (from 0) and `size` (1 to 100, default 20)."
+          },
+          "response": [
+            {
+              "id": "26cec9fa-0c4e-40e3-a214-7eba83f61419",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips?status=received&sport=soccer&page=0&size=20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "received"
+                    },
+                    {
+                      "key": "sport",
+                      "value": "soccer"
+                    },
+                    {
+                      "key": "page",
+                      "value": "0"
+                    },
+                    {
+                      "key": "size",
+                      "value": "20"
+                    }
+                  ]
+                },
+                "description": "Lists clips, newest first. Filters: `status`, `sport`. Paging: `page` (from 0) and `size` (1 to 100, default 20)."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"content\": [\n    {\n      \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n      \"title\": \"Late winner in extra time\",\n      \"sport\": \"soccer\",\n      \"event\": \"Sample Cup Final 2026\",\n      \"durationSeconds\": 48,\n      \"source\": \"broadcast-feed-2\",\n      \"status\": \"received\",\n      \"failureReason\": null,\n      \"allowedTransitions\": [\n        \"processing\",\n        \"failed\"\n      ],\n      \"createdAt\": \"2026-12-22T14:05:11Z\",\n      \"updatedAt\": \"2026-12-22T14:05:11Z\"\n    }\n  ],\n  \"page\": {\n    \"number\": 0,\n    \"size\": 20,\n    \"totalElements\": 1,\n    \"totalPages\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update clip details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Title changed, status did not\", () => {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.title).to.eql(\"Late winner in extra time (alt angle)\");",
+                  "    pm.expect(c.status).to.eql(\"received\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "a0ff18cc-f059-4a25-b91d-6faee2acaf49",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Late winner in extra time (alt angle)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}"
+              ]
+            },
+            "description": "Changes title, sport, event, durationSeconds or source. Sending `status` here returns 400; status only changes through transitions."
+          },
+          "response": [
+            {
+              "id": "2c6a3b0f-47c2-4d0b-b75a-a33150b82aa3",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Late winner in extra time (alt angle)\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}"
+                  ]
+                },
+                "description": "Changes title, sport, event, durationSeconds or source. Sending `status` here returns 400; status only changes through transitions."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"title\": \"Late winner in extra time (alt angle)\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\",\n  \"status\": \"received\",\n  \"failureReason\": null,\n  \"allowedTransitions\": [\n    \"processing\",\n    \"failed\"\n  ],\n  \"createdAt\": \"2026-12-22T14:05:11Z\",\n  \"updatedAt\": \"2026-12-22T14:06:02Z\"\n}"
+            }
+          ]
+        }
+      ],
+      "id": "181b7ba9-d85c-4da6-ad66-277d133e5e09",
+      "description": "Create, read, update and delete clips. A new clip always starts in `received`. Status is never set here; use the transitions endpoint."
+    },
+    {
+      "name": "2. Status moves (happy path)",
+      "item": [
+        {
+          "name": "Move to processing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Now processing\", () => pm.expect(pm.response.json().status).to.eql(\"processing\"));"
+                ]
+              }
+            }
+          ],
+          "id": "593fb7c8-19ce-42bc-a249-e177bdc3af41",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"processing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}",
+                "transitions"
+              ]
+            },
+            "description": "received to processing."
+          },
+          "response": [
+            {
+              "id": "eecf24e0-3d1f-4695-844d-bb0fae0ab53e",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"to\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}",
+                    "transitions"
+                  ]
+                },
+                "description": "received to processing."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\",\n  \"status\": \"processing\",\n  \"failureReason\": null,\n  \"allowedTransitions\": [\n    \"ready\",\n    \"failed\"\n  ],\n  \"createdAt\": \"2026-12-22T14:05:11Z\",\n  \"updatedAt\": \"2026-12-22T14:07:30Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Move to ready",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Now ready\", () => pm.expect(pm.response.json().status).to.eql(\"ready\"));"
+                ]
+              }
+            }
+          ],
+          "id": "d04f795a-c93c-4564-be04-647d33e9ef58",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"ready\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}",
+                "transitions"
+              ]
+            },
+            "description": "processing to ready."
+          },
+          "response": [
+            {
+              "id": "3695f9d9-363d-4dd5-a69e-70d7db0f2b01",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"to\": \"ready\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}",
+                    "transitions"
+                  ]
+                },
+                "description": "processing to ready."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\",\n  \"status\": \"ready\",\n  \"failureReason\": null,\n  \"allowedTransitions\": [\n    \"published\",\n    \"failed\"\n  ],\n  \"createdAt\": \"2026-12-22T14:05:11Z\",\n  \"updatedAt\": \"2026-12-22T14:09:12Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Move to published",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Now published and final\", () => {",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.status).to.eql(\"published\");",
+                  "    pm.expect(c.allowedTransitions).to.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "0975cda0-3788-41c0-bdc2-4453fe5617c6",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}",
+                "transitions"
+              ]
+            },
+            "description": "ready to published. Published is final."
+          },
+          "response": [
+            {
+              "id": "03bb746d-e5c8-4507-9d69-e0cabc7957a6",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"to\": \"published\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}",
+                    "transitions"
+                  ]
+                },
+                "description": "ready to published. Published is final."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"id\": \"3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"title\": \"Late winner in extra time\",\n  \"sport\": \"soccer\",\n  \"event\": \"Sample Cup Final 2026\",\n  \"durationSeconds\": 48,\n  \"source\": \"broadcast-feed-2\",\n  \"status\": \"published\",\n  \"failureReason\": null,\n  \"allowedTransitions\": [],\n  \"createdAt\": \"2026-12-22T14:05:11Z\",\n  \"updatedAt\": \"2026-12-22T14:10:45Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get status history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"History reads received, processing, ready, published\", () => {",
+                  "    const h = pm.response.json();",
+                  "    pm.expect(h.map(e => e.to)).to.eql([\"received\", \"processing\", \"ready\", \"published\"]);",
+                  "    pm.expect(h[0].from).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "4a03226a-b3e8-4569-ad05-b7ccfd4428e7",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}",
+                "history"
+              ]
+            },
+            "description": "Every status the clip has had, oldest first. The first entry has `from: null` (creation)."
+          },
+          "response": [
+            {
+              "id": "f6a62715-a571-4581-992e-7c3a17a7297f",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/history",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}",
+                    "history"
+                  ]
+                },
+                "description": "Every status the clip has had, oldest first. The first entry has `from: null` (creation)."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "[\n  {\n    \"from\": null,\n    \"to\": \"received\",\n    \"reason\": null,\n    \"at\": \"2026-12-22T14:05:11Z\"\n  },\n  {\n    \"from\": \"received\",\n    \"to\": \"processing\",\n    \"reason\": null,\n    \"at\": \"2026-12-22T14:07:30Z\"\n  },\n  {\n    \"from\": \"processing\",\n    \"to\": \"ready\",\n    \"reason\": null,\n    \"at\": \"2026-12-22T14:09:12Z\"\n  },\n  {\n    \"from\": \"ready\",\n    \"to\": \"published\",\n    \"reason\": null,\n    \"at\": \"2026-12-22T14:10:45Z\"\n  }\n]"
+            }
+          ]
+        }
+      ],
+      "id": "a0f73496-c584-43e9-adab-3ce4c7893fbb",
+      "description": "Walks the clip from Create clip through received, processing, ready and published. Every move writes a history entry and publishes a clip-status-changed event to Kafka."
+    },
+    {
+      "name": "3. Error cases",
+      "item": [
+        {
+          "name": "Create clip with bad input (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Body is a problem detail\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p).to.include.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(p.status).to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"400 with field errors\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "    const fields = pm.response.json().errors.map(e => e.field);",
+                  "    pm.expect(fields).to.include.members([\"title\", \"durationSeconds\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "cf0e45c8-d8f8-497c-ae17-1c20d2beeb20",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sport\": \"soccer\",\n  \"durationSeconds\": -5,\n  \"source\": \"broadcast-feed-2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips"
+              ]
+            },
+            "description": "Missing title and a negative duration. Returns every field error at once."
+          },
+          "response": [
+            {
+              "id": "796fd792-046b-4eeb-8191-1f7f3f0c2eb2",
+              "name": "400 Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sport\": \"soccer\",\n  \"durationSeconds\": -5,\n  \"source\": \"broadcast-feed-2\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips"
+                  ]
+                },
+                "description": "Missing title and a negative duration. Returns every field error at once."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"type\": \"https://media-asset-tracker.example/problems/validation\",\n  \"title\": \"Invalid clip\",\n  \"status\": 400,\n  \"detail\": \"2 fields failed validation.\",\n  \"instance\": \"/api/v1/clips\",\n  \"errors\": [\n    {\n      \"field\": \"title\",\n      \"message\": \"must not be blank\"\n    },\n    {\n      \"field\": \"durationSeconds\",\n      \"message\": \"must be between 1 and 36000\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get unknown clip (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Body is a problem detail\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p).to.include.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(p.status).to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "id": "bde983e6-47b0-4771-b19a-3630cfacd80d",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "description": "An id that does not exist."
+          },
+          "response": [
+            {
+              "id": "09d47d37-bf8a-4267-b447-2876b39d43d1",
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/00000000-0000-0000-0000-000000000000",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "00000000-0000-0000-0000-000000000000"
+                  ]
+                },
+                "description": "An id that does not exist."
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"type\": \"https://media-asset-tracker.example/problems/clip-not-found\",\n  \"title\": \"Clip not found\",\n  \"status\": 404,\n  \"detail\": \"No clip with id 00000000-0000-0000-0000-000000000000.\",\n  \"instance\": \"/api/v1/clips/00000000-0000-0000-0000-000000000000\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Illegal move: published to processing (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Body is a problem detail\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p).to.include.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(p.status).to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"409 Conflict with the rule spelled out\", () => {",
+                  "    pm.response.to.have.status(409);",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.currentStatus).to.eql(\"published\");",
+                  "    pm.expect(p.requestedStatus).to.eql(\"processing\");",
+                  "    pm.expect(p.allowedTransitions).to.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "ce786a64-545d-4ae5-98d1-c90c05acfec0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"processing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}",
+                "transitions"
+              ]
+            },
+            "description": "Published is final, so any move is refused. The body says what the current status allows."
+          },
+          "response": [
+            {
+              "id": "c4668c14-9a4d-4c24-bdba-28ac573e4368",
+              "name": "409 Conflict",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"to\": \"processing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}",
+                    "transitions"
+                  ]
+                },
+                "description": "Published is final, so any move is refused. The body says what the current status allows."
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"type\": \"https://media-asset-tracker.example/problems/illegal-transition\",\n  \"title\": \"Illegal status change\",\n  \"status\": 409,\n  \"detail\": \"A published clip cannot move to processing.\",\n  \"instance\": \"/api/v1/clips/3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10/transitions\",\n  \"currentStatus\": \"published\",\n  \"requestedStatus\": \"processing\",\n  \"allowedTransitions\": []\n}"
+            }
+          ]
+        },
+        {
+          "name": "Unknown status value (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Body is a problem detail\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p).to.include.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(p.status).to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "id": "ac5fb4f8-c7bf-4cb0-be6b-26da4000a98f",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"archived\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}",
+                "transitions"
+              ]
+            },
+            "description": "`archived` is not a status."
+          },
+          "response": [
+            {
+              "id": "58a4b01c-b418-43e5-8952-0f665f061d51",
+              "name": "400 Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"to\": \"archived\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}/transitions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}",
+                    "transitions"
+                  ]
+                },
+                "description": "`archived` is not a status."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"type\": \"https://media-asset-tracker.example/problems/validation\",\n  \"title\": \"Invalid clip\",\n  \"status\": 400,\n  \"detail\": \"1 field failed validation.\",\n  \"instance\": \"/api/v1/clips/3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10/transitions\",\n  \"errors\": [\n    {\n      \"field\": \"to\",\n      \"message\": \"must be one of received, processing, ready, published, failed\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete a published clip (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Body is a problem detail\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p).to.include.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(p.status).to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"409 Conflict\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "id": "cfa3bef6-1238-4477-bad2-c472cd0c7c68",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{clipId}}"
+              ]
+            },
+            "description": "Only received or failed clips can be deleted."
+          },
+          "response": [
+            {
+              "id": "25dafdf7-58dc-4002-8a38-739840e5320b",
+              "name": "409 Conflict",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{clipId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{clipId}}"
+                  ]
+                },
+                "description": "Only received or failed clips can be deleted."
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"type\": \"https://media-asset-tracker.example/problems/delete-not-allowed\",\n  \"title\": \"Clip cannot be deleted\",\n  \"status\": 409,\n  \"detail\": \"Only received or failed clips can be deleted; this one is published.\",\n  \"instance\": \"/api/v1/clips/3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10\",\n  \"currentStatus\": \"published\"\n}"
+            }
+          ]
+        }
+      ],
+      "id": "6abad259-e19a-4922-9428-0f5f3d8be607",
+      "description": "Every error uses RFC 9457 problem details (`application/problem+json`), which Spring Boot builds in with ProblemDetail. Run after folder 2, so the clip is already published."
+    },
+    {
+      "name": "4. Failure and retry",
+      "item": [
+        {
+          "name": "Create a second clip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"failedClipId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "id": "a6f98315-9087-457c-965d-450e554c5ee0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Post-game press conference\",\n  \"sport\": \"basketball\",\n  \"event\": \"Sample League Week 9\",\n  \"durationSeconds\": 612,\n  \"source\": \"upload\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips"
+              ]
+            },
+            "description": "Saves its id as failedClipId."
+          },
+          "response": []
+        },
+        {
+          "name": "Move to processing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "id": "62917e59-fc41-49bc-80fa-54d2600dfb5b",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"processing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{failedClipId}}",
+                "transitions"
+              ]
+            },
+            "description": "received to processing."
+          },
+          "response": []
+        },
+        {
+          "name": "Fail without a reason (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Body is a problem detail\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p).to.include.all.keys(\"type\", \"title\", \"status\", \"detail\", \"instance\");",
+                  "    pm.expect(p.status).to.eql(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"400 asks for a reason\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.json().errors[0].field).to.eql(\"reason\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "dc7f95b1-84f3-4865-bd54-97a663a72026",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"failed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{failedClipId}}",
+                "transitions"
+              ]
+            },
+            "description": "A move to failed must say why."
+          },
+          "response": [
+            {
+              "id": "6347304b-3494-4530-9a52-8fd78b5f0900",
+              "name": "400 Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"to\": \"failed\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}/transitions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clips",
+                    "{{failedClipId}}",
+                    "transitions"
+                  ]
+                },
+                "description": "A move to failed must say why."
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/problem+json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"type\": \"https://media-asset-tracker.example/problems/validation\",\n  \"title\": \"Invalid clip\",\n  \"status\": 400,\n  \"detail\": \"A move to failed needs a reason.\",\n  \"instance\": \"/api/v1/clips/3f6c2a9e-8b1d-4c52-9a77-1e0d5b4f2c10/transitions\",\n  \"errors\": [\n    {\n      \"field\": \"reason\",\n      \"message\": \"is required when moving to failed\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Move to failed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK and the reason is kept\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.status).to.eql(\"failed\");",
+                  "    pm.expect(c.failureReason).to.eql(\"Transcode timed out after 300 s\");",
+                  "    pm.expect(c.allowedTransitions).to.eql([\"received\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "a37b6397-b3cf-4133-9c73-9e8cb6bdda2c",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"failed\",\n  \"reason\": \"Transcode timed out after 300 s\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{failedClipId}}",
+                "transitions"
+              ]
+            },
+            "description": "processing to failed, with a reason that is stored on the clip."
+          },
+          "response": []
+        },
+        {
+          "name": "Retry: back to received",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK and the failure is cleared\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const c = pm.response.json();",
+                  "    pm.expect(c.status).to.eql(\"received\");",
+                  "    pm.expect(c.failureReason).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "9b0c0a69-975a-44b2-b8dd-a73f42128b34",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"received\",\n  \"reason\": \"Retry after transcoder restart\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}/transitions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{failedClipId}}",
+                "transitions"
+              ]
+            },
+            "description": "failed to received. Clears failureReason; the history keeps it."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete the clip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "id": "c445c76c-be73-432b-b6d3-6819d0eb1d59",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{failedClipId}}"
+              ]
+            },
+            "description": "Allowed because the clip is in received."
+          },
+          "response": []
+        },
+        {
+          "name": "Deleted clip is gone (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "id": "d7a77f2c-4dba-452f-b295-8f8554d79eeb",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clips/{{failedClipId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clips",
+                "{{failedClipId}}"
+              ]
+            },
+            "description": "Confirms the delete."
+          },
+          "response": []
+        }
+      ],
+      "id": "974ae17d-9b0b-4854-beb8-b11079d0a391",
+      "description": "A second clip fails in processing, is sent back to received for another try, then deleted."
+    },
+    {
+      "name": "5. Health",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Service is UP\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().status).to.eql(\"UP\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "id": "2204b7da-b34d-4e96-986b-a441fd2edd0d",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "UP when the app and PostgreSQL are reachable."
+          },
+          "response": [
+            {
+              "id": "cc270097-c020-4b0a-a9a3-73c7cae01c99",
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/actuator/health",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "health"
+                  ]
+                },
+                "description": "UP when the app and PostgreSQL are reachable."
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "Text",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "responseTime": null,
+              "body": "{\n  \"status\": \"UP\"\n}"
+            }
+          ]
+        }
+      ],
+      "id": "43fcdb4f-6120-466d-86b6-2afb776e99d7",
+      "description": "Spring Boot Actuator health check. UP when the app and PostgreSQL are reachable."
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "clipId",
+      "value": ""
+    },
+    {
+      "key": "failedClipId",
+      "value": ""
+    }
+  ]
+}

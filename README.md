@@ -88,6 +88,8 @@ Its tests need only Docker Desktop: they start their own Kafka and PostgreSQL.
 
 Errors come back as RFC 9457 problem details. An illegal move returns 409 with the clip's current status and the moves it allows.
 
+A Postman collection that exercises every endpoint, with tests for each request, is in [docs/postman](docs/postman/media-asset-tracker.postman_collection.json). Import it into Postman and run the folders in order against a local stack.
+
 ### Status rules
 
 | From | Can move to |
