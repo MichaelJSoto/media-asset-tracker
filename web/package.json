@@ -1,7 +1,7 @@
 {
   "name": "media-asset-tracker-web",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "A small React page for browsing clips, their status history and where they were delivered.",
   "author": "Michael Soto",
   "type": "module",
