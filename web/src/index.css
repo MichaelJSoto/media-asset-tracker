@@ -1,7 +1,7 @@
 /*
  * Programmer: Michael Soto
- * Date: 2026-12-05
- * Version: 0.7.0
+ * Date: 2026-12-10
+ * Version: 0.7.1
  * Intent: The look of the page: colors, type, the layout at every width and each part's
  *         styles.
  * Decision: The night palette from Michael's portfolio site, so the projects read as one
@@ -11,9 +11,10 @@
  *           Type is Big Shoulders Display for the page title and counts (condensed, like
  *           a scoreboard), Hanken Grotesk for reading and JetBrains Mono for anything that
  *           lines up as numbers. Parts sit directly on the page, separated by hairlines,
- *           with no cards inside cards and no glows. From 960px the details open beside
- *           the list; below that they cover the screen as a sheet. Every control is at
- *           least 44px tall, and motion is limited to short color fades, turned off for
+ *           with no cards inside cards and no glows. The open clip's row is marked by a
+ *           tint and a rose title, not a bar down one side. From 960px the details open
+ *           beside the list; below that they cover the screen as a sheet. Every control is
+ *           at least 44px tall, and motion is limited to short color fades, turned off for
  *           people who ask for reduced motion.
  */
 
@@ -289,7 +290,10 @@ h1 {
 
 .clips__row.is-selected {
   background: var(--selected);
-  box-shadow: inset 3px 0 0 var(--rose);
+}
+
+.clips__row.is-selected .clips__title button {
+  color: var(--rose);
 }
 
 .clips__title button {
@@ -734,11 +738,6 @@ h1 {
   .clips__sport { grid-area: sport; font-size: 14px; }
   .clips__row > td:nth-child(3) { grid-area: length; }
   .clips__row > td:nth-child(5) { grid-area: updated; }
-
-  .clips__row.is-selected {
-    box-shadow: inset 3px 0 0 var(--rose);
-    padding-left: 12px;
-  }
 
   .pager {
     justify-content: space-between;
