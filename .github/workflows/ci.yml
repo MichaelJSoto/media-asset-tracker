@@ -1,6 +1,6 @@
 # Programmer: Michael Soto
-# Date: 2026-12-04
-# Version: 0.6.0
+# Date: 2026-12-05
+# Version: 0.7.0
 # Intent: On every push and pull request, test both services, then build their Docker
 #         images and prove the whole stack starts, sends status events and distributes
 #         a published clip.
@@ -17,6 +17,8 @@
 #           Prometheus config and unit-tests the alert rules with promtool. Last, the stack
 #           job runs the game-day drills: it stops Kafka and breaks a destination on
 #           purpose, and checks the system recovers the way docs/runbook.md says.
+#           The clips page has its own job (lint, type check, tests, build), and the stack
+#           job loads the page through its nginx and calls both services through it.
 
 name: CI
 
@@ -86,13 +88,32 @@ jobs:
           docker run --rm -v "$PWD/monitoring:/rules" -w /rules --entrypoint promtool \
             prom/prometheus:v3.5.0 test rules alerts.test.yml
 
+  # Lint, type-check, test and build the clips page.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   stack:
-    needs: [asset-api, distribution-service, monitoring]
+    needs: [asset-api, distribution-service, monitoring, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build the service images
-        run: docker compose build asset-api distribution-service
+      - name: Build the service and web images
+        run: docker compose build asset-api distribution-service web
       - name: Start the stack and wait until every service is healthy
         run: docker compose up -d --wait --wait-timeout 180
       - name: Check both services are healthy, ready and publishing metrics
@@ -139,6 +160,12 @@ jobs:
             sleep 2
           done
           echo "Deliveries never reached SENT:"; cat deliveries.json; exit 1
+      - name: Load the clips page and reach both services through it
+        run: |
+          curl -fsS http://localhost:3000/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:3000/healthz
+          curl -fsS "http://localhost:3000/api/v1/clips?size=1" | jq -e '.page.totalElements >= 1'
+          curl -fsS "http://localhost:3000/distribution/api/v1/deliveries?clipId=$CLIP_ID" | jq -e 'length == 3'
       - name: Run the game-day drills (Kafka outage, destination outage and replay)
         run: ./scripts/game-day.sh
       - name: Show service logs if anything failed

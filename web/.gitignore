@@ -1,0 +1,9 @@
+# Programmer: Michael Soto
+# Date: 2026-12-05
+# Version: 0.7.0
+# Intent: Keeps installed packages and build output out of the repository.
+# Decision: Both are rebuilt from package-lock.json and the sources, in CI and in the image.
+node_modules/
+dist/
+dist-demo/
+*.tsbuildinfo
